@@ -1,2 +1,3 @@
 use_fake_detector: true
-takeoff_height: 1.0 # m
+target_topic: /move_base_simple/goal
+odom_topic: /mavros/local_position/odom

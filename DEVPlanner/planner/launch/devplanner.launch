@@ -1,12 +1,9 @@
 <launch>
-    <include file="$(find uav_simulator)/launch/start.launch" >
-    </include>
+    <!-- <include file="$(find uav_simulator)/launch/px4_start.launch" >
+    </include> -->
 	
-    <remap from="/mavros/local_position/odom" to="CERLAB/quadcopter/odom" />
-	<remap from="/mavros/setpoint_raw/local" to="CERLAB/quadcopter/cmd_acc" />
-
 	<rosparam file="$(find planner)/cfg/fake_detector_param.yaml" />
-	<rosparam file="$(find planner)/cfg/planner_manager.yaml" ns="autonomous_flight"/>
+	<rosparam file="$(find planner)/cfg/planner_manager.yaml" ns="planner_manager"/>
 	<rosparam file="$(find planner)/cfg/mapping_param.yaml" ns="/dynamic_map" />
 	<rosparam file="$(find planner)/cfg/dynamic_detector_param.yaml" ns="/onboard_detector" />
 

@@ -3,11 +3,11 @@
 
 namespace DEVPlanner
 {
-    plannerManager::plannerManager(const ros::NodeHandle& nh) : nh_(nh)
+    plannerManager::plannerManager(const ros::NodeHandle& nh) 
+	: nh_(nh),
+	 config_(nh)
     {
-		initParam();
-
-        if (useFakeDetector_)
+        if (config_.useFakeDetector)
         {
 			// initialize fake detector
 			detector_.reset(new onboardDetector::fakeDetector (nh_));	
@@ -16,17 +16,16 @@ namespace DEVPlanner
 			// free map callback
 			freeMapTimer_ = nh_.createTimer(ros::Duration(0.01), &plannerManager::freeMapCB, this);
 		}
+
+		initSub();
     }
 
-	void plannerManager::initParam()
+	void plannerManager::initSub()
 	{
-		if (not nh_.getParam("autonomous_flight/use_fake_detector", useFakeDetector_)){
-			useFakeDetector_ = false;
-			cout << "[AutoFlight]: No use fake detector param found. Use default: false." << endl;
-		}
-		else{
-			cout << "[AutoFlight]: Use fake detector is set to: " << useFakeDetector_ << "." << endl;
-		}
+		odomSub_ = nh_.subscribe<nav_msgs::Odometry>(config_.odomTopic, 100, &plannerManager::odomCB, this,
+													 ros::TransportHints().tcpNoDelay());
+		goalSub_ = nh_.subscribe(config_.targetTopic, 1, &plannerManager::goalCB, this,
+								 ros::TransportHints().tcpNoDelay());
 	}
 
     void plannerManager::freeMapCB(const ros::TimerEvent&)
@@ -50,5 +49,24 @@ namespace DEVPlanner
 		
         map_->updateFreeRegions(freeRegions);
 		map_->freeRegions(freeRegions);
+	}
+
+	void plannerManager::goalCB(const geometry_msgs::PoseStamped::ConstPtr &msg)
+	{
+		goal_ = *msg;
+	}
+
+	void plannerManager::odomCB(const nav_msgs::Odometry::ConstPtr& odom)
+	{
+		odom_ = *odom;
+		
+		currPos_(0) = odom_.pose.pose.position.x;
+		currPos_(1) = odom_.pose.pose.position.y;
+		currPos_(2) = odom_.pose.pose.position.z;
+		
+		if (!odomReceived_)
+		{
+			odomReceived_ = true;
+		}
 	}
 }

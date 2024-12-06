@@ -280,7 +280,7 @@ Visualization Manager:
       Shaft Length: 1
       Shaft Radius: 0.05000000074505806
       Shape: Axes
-      Topic: /autonomous_flight/test_target
+      Topic: /planner_manager/test_target
       Unreliable: false
       Value: true
     - Alpha: 1
