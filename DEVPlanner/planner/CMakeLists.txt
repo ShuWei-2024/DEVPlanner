@@ -10,6 +10,7 @@ find_package(catkin REQUIRED COMPONENTS
   roscpp
   rospy
   std_msgs
+  traj_utils
 )
 
 find_package(Eigen3 REQUIRED)

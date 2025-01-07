@@ -1,3 +1,4 @@
 use_fake_detector: true
 target_topic: /move_base_simple/goal
 odom_topic: /mavros/local_position/odom
+max_vel: 1.5

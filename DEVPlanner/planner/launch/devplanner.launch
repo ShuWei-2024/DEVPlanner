@@ -1,6 +1,6 @@
 <launch>
-    <!-- <include file="$(find uav_simulator)/launch/px4_start.launch" >
-    </include> -->
+    <include file="$(find uav_simulator)/launch/px4_start.launch" >
+    </include>
 	
 	<rosparam file="$(find planner)/cfg/fake_detector_param.yaml" />
 	<rosparam file="$(find planner)/cfg/planner_manager.yaml" ns="planner_manager"/>
