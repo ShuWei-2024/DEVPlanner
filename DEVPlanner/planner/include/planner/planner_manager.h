@@ -1,45 +1,17 @@
 #ifndef PLANNER_MANAGER_H
 #define PLANNER_MANAGER_H
 
+#include <stdlib.h>
 #include <map_manager/dynamicMap.h>
 #include <onboard_detector/fakeDetector.h>
 #include <traj_utils/plan_container.hpp>
 #include <traj_utils/planning_visualization.h>
+#include <optimizer/poly_traj_opt.hpp>
+#include <dev_common/config.h>
 #include <Eigen/Dense>
-#include <string>
 
 namespace DEVPlanner
 {
-    struct Config
-    {
-        bool useFakeDetector;
-        std::string targetTopic;
-        std::string odomTopic;
-        double max_vel;
-
-        Config(const ros::NodeHandle& nh)
-        {
-            getParam(nh, "planner_manager/use_fake_detector", useFakeDetector, true);
-            getParam(nh, "planner_manager/target_topic", targetTopic, std::string("/move_base_simple/goal"));
-            getParam(nh, "planner_manager/odom_topic", odomTopic, std::string("/mavros/local_position/odom"));
-            getParam(nh, "planner_manager/max_vel", max_vel, 1.5);
-        }
-
-        template<typename T>
-        inline void getParam(const ros::NodeHandle& nh, const std::string& param,  T& dest, const T& _default)
-        {
-            if (not nh.getParam(param, dest))
-            {
-			    dest = _default;
-			    cout << "[plannerManager]: No " << param << " param found. Use default: " << _default << endl;
-            }
-            else
-            {
-                cout << "[plannerManager]: " << param << " is set to: " << dest << endl;
-            }
-        }
-    };
-
     class plannerManager
     {
     public:
@@ -73,12 +45,27 @@ namespace DEVPlanner
             const Eigen::Vector3d &start_pos, const Eigen::Vector3d &start_vel,
             const Eigen::Vector3d &start_acc, const std::vector<Eigen::Vector3d> &waypoints,
             const Eigen::Vector3d &end_vel, const Eigen::Vector3d &end_acc);
+        bool planFromGlobalTraj(const int trial_times);
+        bool callReboundReplan(bool flag_use_poly_init, bool flag_randomPolyTraj);
+        void getLocalTarget(const double planning_horizen, const Eigen::Vector3d &start_pt,
+                            const Eigen::Vector3d &global_end_pt,Eigen::Vector3d &local_target_pos,
+                            Eigen::Vector3d &local_target_vel,bool &touch_goal);
+        bool reboundReplan(const Eigen::Vector3d &start_pt, const Eigen::Vector3d &start_vel,
+                           const Eigen::Vector3d &start_acc, const Eigen::Vector3d &local_target_pt,
+                           const Eigen::Vector3d &local_target_vel, const bool flag_polyInit,
+                           const bool flag_randomPolyTraj, const bool touch_goal);
+        bool computeInitState(const Eigen::Vector3d &start_pt, const Eigen::Vector3d &start_vel, 
+                              const Eigen::Vector3d &start_acc, const Eigen::Vector3d &local_target_pt, 
+                              const Eigen::Vector3d &local_target_vel, const bool flag_polyInit,
+                              const bool flag_randomPolyTraj, const double &ts,
+                              poly_traj::MinJerkOpt &initMJO);
+        bool setLocalTrajFromOpt(const poly_traj::MinJerkOpt &opt, const bool touch_goal);
 
-	
     private:
         std::shared_ptr<mapManager::dynamicMap> map_;
 		std::shared_ptr<onboardDetector::fakeDetector> detector_;
         ego_planner::PlanningVisualization::Ptr visualization_;
+        PolyTrajOptimizer::Ptr ploy_traj_opt_;
 
         ros::NodeHandle nh_;
         ros::Subscriber odomSub_;
@@ -93,10 +80,17 @@ namespace DEVPlanner
         Eigen::Vector3d currPos_;
         Eigen::Vector3d currVel_;
 
+        Eigen::Vector3d start_pt_, start_vel_, start_acc_;
+        Eigen::Vector3d final_goal_;                         // goal state
+        Eigen::Vector3d local_target_pt_, local_target_vel_; // local target state
+        bool have_target_, have_new_target_, touch_goal_;
+
         ego_planner::TrajContainer traj_;
 
         bool odomReceived_ = false;
         bool targetReceived_ = false;
+
+        int continous_failures_count_ = 0;
 
         Config config_;
 

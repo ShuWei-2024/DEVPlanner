@@ -7,6 +7,7 @@ Panels:
         - /Global Options1
         - /Grid1
         - /gloable_traj1
+        - /init_list1
       Splitter Ratio: 0.5
     Tree Height: 719
   - Class: rviz/Selection
@@ -337,6 +338,30 @@ Visualization Manager:
         "": true
       Queue Size: 100
       Value: true
+    - Class: rviz/Marker
+      Enabled: true
+      Marker Topic: /local_list
+      Name: local_traj
+      Namespaces:
+        {}
+      Queue Size: 100
+      Value: true
+    - Class: rviz/Marker
+      Enabled: true
+      Marker Topic: /init_list
+      Name: init_list
+      Namespaces:
+        "": true
+      Queue Size: 100
+      Value: true
+    - Class: rviz/Marker
+      Enabled: true
+      Marker Topic: /optimal_list
+      Name: opt_list
+      Namespaces:
+        "": true
+      Queue Size: 100
+      Value: true
   Enabled: true
   Global Options:
     Background Color: 211; 215; 207
@@ -365,7 +390,7 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz/Orbit
-      Distance: 4.318517684936523
+      Distance: 4.686020851135254
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
@@ -373,17 +398,17 @@ Visualization Manager:
         Value: false
       Field of View: 0.7853981852531433
       Focal Point:
-        X: 1.262319564819336
-        Y: -0.32022181153297424
-        Z: 4.2259087562561035
+        X: 2.722616672515869
+        Y: -0.5112175941467285
+        Z: 3.759429693222046
       Focal Shape Fixed Size: true
       Focal Shape Size: 0.05000000074505806
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 1.3847965002059937
+      Pitch: 1.4397964477539062
       Target Frame: <Fixed Frame>
-      Yaw: 3.45485782623291
+      Yaw: 4.6948561668396
     Saved: ~
 Window Geometry:
   Displays:
@@ -401,5 +426,5 @@ Window Geometry:
   Views:
     collapsed: false
   Width: 1458
-  X: 2872
-  Y: 237
+  X: 627
+  Y: 107

@@ -1,0 +1,7 @@
+constraint_points_perPiece: 5
+weight_obstacle: 10000.0
+weight_obstacle_soft: 5000.0
+weight_sqrvariance: 10000.0
+weight_time: 10.0
+obstacle_clearance: 0.1
+obstacle_clearance_soft: 0.5

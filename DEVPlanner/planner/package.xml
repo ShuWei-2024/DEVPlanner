@@ -55,18 +55,27 @@
   <build_depend>roscpp</build_depend>
   <build_depend>rospy</build_depend>
   <build_depend>std_msgs</build_depend>
+  <build_depend>message_generation</build_depend>
+  <build_depend>traj_utils</build_depend>
+  <build_depend>dev_common</build_depend>
+  <build_export_depend>dev_common</build_export_depend>
+  <build_export_depend>traj_utils</build_export_depend>
+  <build_export_depend>message_generation</build_export_depend>
   <build_export_depend>map_manager</build_export_depend>
   <build_export_depend>octomap_ros</build_export_depend>
   <build_export_depend>onboard_detector</build_export_depend>
   <build_export_depend>roscpp</build_export_depend>
   <build_export_depend>rospy</build_export_depend>
   <build_export_depend>std_msgs</build_export_depend>
+  <exec_depend>dev_common</exec_depend>
+  <exec_depend>message_runtime</exec_depend>
   <exec_depend>map_manager</exec_depend>
   <exec_depend>octomap_ros</exec_depend>
   <exec_depend>onboard_detector</exec_depend>
   <exec_depend>roscpp</exec_depend>
   <exec_depend>rospy</exec_depend>
   <exec_depend>std_msgs</exec_depend>
+  <exec_depend>traj_utils</exec_depend>
 
 
   <!-- The export tag contains other, unspecified, tags -->

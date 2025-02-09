@@ -1305,7 +1305,8 @@ namespace poly_traj
             }
             return traj;
         }
-
+        
+        // K：每大段轨迹的分段数
         inline Eigen::MatrixXd getInitConstraintPoints(const int K) const
         {
             Eigen::MatrixXd pts(3, N * K + 1);

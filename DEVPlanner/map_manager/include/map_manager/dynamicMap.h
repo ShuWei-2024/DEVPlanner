@@ -21,6 +21,7 @@ namespace mapManager{
 
 
 	public:
+		typedef std::shared_ptr<dynamicMap> Ptr;
 		dynamicMap();
 		dynamicMap(const ros::NodeHandle& nh, bool freeMap=true);
 

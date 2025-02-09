@@ -11,6 +11,8 @@ find_package(catkin REQUIRED COMPONENTS
   std_msgs
   geometry_msgs
   message_generation
+  path_searching
+  dev_common
 )
 
 find_package(Eigen3 REQUIRED)
@@ -34,7 +36,7 @@ generate_messages(
 catkin_package(
  INCLUDE_DIRS include
  LIBRARIES traj_utils 
- CATKIN_DEPENDS message_runtime
+ CATKIN_DEPENDS message_runtime path_searching dev_common
 #  DEPENDS system_lib
 )
 
@@ -49,6 +51,7 @@ include_directories(
 
 add_library( traj_utils
     src/planning_visualization.cpp 
+    src/optimizer/poly_traj_opt.cpp
     )
 target_link_libraries( traj_utils
     ${catkin_LIBRARIES} 
