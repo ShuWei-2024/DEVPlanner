@@ -6,6 +6,7 @@
 #include <path_searching/dyn_a_star.h>
 #include <ros/ros.h>
 #include "lbfgs.hpp"
+#include "flatness.hpp"
 #include <traj_utils/plan_container.hpp>
 #include "poly_traj_utils.hpp"
 #include <dev_common/config.h>
@@ -89,7 +90,6 @@ namespace DEVPlanner
                                 const Eigen::MatrixXd &initInnerPts, const Eigen::VectorXd &initT,
                                 double &final_cost);
 
-
         typedef unique_ptr<PolyTrajOptimizer> Ptr;
         
     private:
@@ -112,13 +112,17 @@ namespace DEVPlanner
                             const Eigen::VectorXd &gdRT, EIGENVECGD &gdVT,
                             double &costT);
 
-        template <typename EIGENVEC>
-        void addPVAJGradCost2CT(EIGENVEC &gdT, Eigen::VectorXd &costs, const int &K);
-        bool obstacleGradCostP(const int i_dp,
-                               const Eigen::Vector3d &p,
-                               Eigen::Vector3d &gradp,
-                               double &costp);
-        void distanceSqrVarianceWithGradCost2p(const Eigen::MatrixXd &ps, Eigen::MatrixXd &gdp, double &var);
+        bool obstacleGradCostPos(const int i_dp,
+                                const Eigen::Vector3d &p,
+                                Eigen::Vector3d &gradp,
+                                double &costp);
+
+        void attachPenaltyFunctional(const Eigen::VectorXd &T,
+                                    const Eigen::MatrixX3d &coeffs,
+                                    const double &smoothFactor,
+                                    flatness::FlatnessMap &flatMap,
+                                    double &cost,
+                                    Eigen::VectorXd &gradT);
         
         bool allowRebound(void);
 
@@ -135,6 +139,7 @@ namespace DEVPlanner
 
         Config& config_;
         poly_traj::MinJerkOpt jerkOpt_;
+        flatness::FlatnessMap flatmap;
 
         bool touch_goal_;
         int variable_num_;       // optimization variables

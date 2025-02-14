@@ -13,37 +13,63 @@ namespace DEVPlanner
         bool useFakeDetector;
         std::string targetTopic;
         std::string odomTopic;
+        double min_thrust;
+        double max_thrust;
         double max_vel;
         double max_acc;
+        double max_omg;
+        double max_tilt_angle;
         double planning_horizen;
         double polyTraj_piece_length;
+        double vehicle_mass;
+        double grav_acc;
+        double horiz_drag;
+        double vert_drag;
+        double paras_drag;
         
         // optimization
         int constraint_points_perPiece;
         double wei_obs;
-        double wei_obs_soft;
         double wei_sqrvar;
         double wei_time;
         double obs_clearance;
-        double obs_clearance_soft;
+        double weight_pos;
+        double weight_vel;
+        double weight_omg;
+        double weight_theta;
+        double weight_thrust;
+        double speed_eps;
 
         Config(const ros::NodeHandle& nh)
         {
             getParam(nh, "planner_manager/use_fake_detector", useFakeDetector, true);
             getParam(nh, "planner_manager/target_topic", targetTopic, std::string("/move_base_simple/goal"));
             getParam(nh, "planner_manager/odom_topic", odomTopic, std::string("/mavros/local_position/odom"));
+            getParam(nh, "planner_manager/min_thrust", min_thrust, 2.0);
+            getParam(nh, "planner_manager/max_thrust", max_thrust, 12.0);
             getParam(nh, "planner_manager/max_vel", max_vel, 1.5);
             getParam(nh, "planner_manager/max_acc", max_acc, 3.0);
+            getParam(nh, "planner_manager/max_omg", max_omg, 2.1);
+            getParam(nh, "planner_manager/max_tilt_angle", max_tilt_angle, 1.05);
             getParam(nh, "planner_manager/planning_horizen", planning_horizen, 5.0);
             getParam(nh, "planner_manager/polyTraj_piece_length", polyTraj_piece_length, 1.5);
+            getParam(nh, "planner_manager/vehicle_mass", vehicle_mass, 0.61);
+            getParam(nh, "planner_manager/grav_acc", grav_acc, 9.8);
+            getParam(nh, "planner_manager/horiz_drag", horiz_drag, 0.70);
+            getParam(nh, "planner_manager/vert_drag", vert_drag, 0.80);
+            getParam(nh, "planner_manager/paras_drag", paras_drag, 0.01);
+            getParam(nh, "planner_manager/speed_eps", speed_eps, 0.0001);
 
             getParam(nh, "optimization/constraint_points_perPiece", constraint_points_perPiece, 5);
             getParam(nh, "optimization/weight_obstacle", wei_obs, 10000.0);
-            getParam(nh, "optimization/weight_obstacle_soft", wei_obs_soft, 5000.0);
             getParam(nh, "optimization/weight_sqrvariance", wei_sqrvar, 10000.0);
             getParam(nh, "optimization/weight_time", wei_time, 10.0);
             getParam(nh, "optimization/obstacle_clearance", obs_clearance, 0.1);
-            getParam(nh, "optimization/obstacle_clearance_soft", obs_clearance_soft, 0.5);
+            getParam(nh, "optimization/weight_pos", weight_pos, 1.0e+4);
+            getParam(nh, "optimization/weight_vel", weight_vel, 1.0e+4);
+            getParam(nh, "optimization/weight_omg", weight_omg, 1.0e+4);
+            getParam(nh, "optimization/weight_theta", weight_theta, 1.0e+4);
+            getParam(nh, "optimization/weight_thrust", weight_thrust, 1.0e+5);
         }
 
         template<typename T>

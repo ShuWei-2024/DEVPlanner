@@ -208,7 +208,6 @@ namespace DEVPlanner
 			have_target_ = true;
 			have_new_target_ = true;
 
-			/*** FSM ***/
 			if (exec_state_ != WAIT_TARGET)
 			{
 				while (exec_state_ != EXEC_TRAJ)
@@ -277,16 +276,6 @@ namespace DEVPlanner
 				break;
 			}
 
-			// DEBUG
-			if (j == 2)
-			{
-				ROS_WARN("Global traj MaxVel = %f > set_max_vel", globalMJO.getTraj().getMaxVelRate());
-				cout << "headState=" << endl
-					<< headState << endl;
-				cout << "tailState=" << endl
-					<< tailState << endl;
-			}
-
 			// 期望速度太大不满足速度限制
 			des_vel /= 1.5;
 		}
@@ -323,8 +312,7 @@ namespace DEVPlanner
 	bool plannerManager::callReboundReplan(bool flag_use_poly_init, bool flag_randomPolyTraj)
 	{
 		getLocalTarget(config_.planning_horizen, start_pt_, final_goal_,
-						local_target_pt_, local_target_vel_,
-						touch_goal_);
+						local_target_pt_, local_target_vel_, touch_goal_);
 		
 		// DEBUG
 		// int conut = 1;
@@ -430,12 +418,6 @@ namespace DEVPlanner
 		static int count = 0;
 		
 		cout << "\033[47;30m\n[" << t_start << "] Drone Replan " << count++ << "\033[0m" << endl;
-		// cout.precision(3);
-		// cout << "start: " << start_pt.transpose() << ", " << start_vel.transpose() 
-		// 	 << "\ngoal:" << local_target_pt.transpose() << ", " << local_target_vel.transpose() << endl;
-		
-		// if ((start_pt - local_target_pt).norm() < 0.2)
-		//   	cout << "Close to goal" << endl;
 
 		/*** STEP 1: INIT ***/
 		ploy_traj_opt_->setIfTouchGoal(touch_goal);
@@ -468,7 +450,7 @@ namespace DEVPlanner
 
 		t_start = ros::Time::now();
 
-		// /*** STEP 2: OPTIMIZE ***/
+		/*** STEP 2: OPTIMIZE ***/
 		bool flag_success = false;
 		vector<vector<Eigen::Vector3d>> vis_trajs;
 		poly_traj::MinJerkOpt best_MJO;
@@ -496,10 +478,6 @@ namespace DEVPlanner
 			count_success++;
 			printf("Time:\033[42m%.3fms,\033[0m init:%.3fms, optimize:%.3fms, avg=%.3fms\n",
 					(t_init + t_opt).toSec() * 1000, t_init.toSec() * 1000, t_opt.toSec() * 1000, sum_time / count_success * 1000);
-			// cout << "total time:\033[42m" << (t_init + t_opt).toSec()
-			//      << "\033[0m,init:" << t_init.toSec()
-			//      << ",optimize:" << t_opt.toSec()
-			//      << ",avg_time=" << sum_time / count_success << endl;
 
 			setLocalTrajFromOpt(best_MJO, touch_goal);
 			cstr_pts = best_MJO.getInitConstraintPoints(config_.constraint_points_perPiece);

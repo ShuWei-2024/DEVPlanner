@@ -47,7 +47,7 @@ typedef std::vector<LocalTrajData> SwarmTrajData;
 
 class TrajContainer
 {
-	public:
+public:	
 	GlobalTrajData global_traj;
 	LocalTrajData local_traj;
 	SwarmTrajData swarm_traj;

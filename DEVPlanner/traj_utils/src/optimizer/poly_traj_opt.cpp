@@ -1,9 +1,12 @@
 #include "optimizer/poly_traj_opt.hpp"
 
-#define PRINTF_COND(STR, ...) \
-  if (VERBOSE_OUTPUT)         \
-  printf(STR, __VA_ARGS__)
-#define VERBOSE_OUTPUT false
+#define DEBUG_OUTPUT false
+
+#if DEBUG_OUTPUT
+#define PRINTF_COND(STR, ...) printf(STR, __VA_ARGS__)
+#else
+#define PRINTF_COND(STR, ...)
+#endif
 
 namespace DEVPlanner 
 {
@@ -13,6 +16,9 @@ namespace DEVPlanner
 
         a_star_.reset(new AStar);
         a_star_->initGridMap(map_, Eigen::Vector3i(100, 100, 100));
+
+        flatmap.reset(config_.vehicle_mass, config_.grav_acc, config_.horiz_drag,
+                      config_.vert_drag, config_.paras_drag, config_.speed_eps);
     }
 
     /* check collision and set {p,v} pairs to constrain points */
@@ -120,7 +126,7 @@ namespace DEVPlanner
             }
             else
             {
-                ROS_WARN_COND(VERBOSE_OUTPUT, "A-star error, force return!");
+                ROS_WARN_COND(DEBUG_OUTPUT, "A-star error, force return!");
                 return CHK_RET::ERR;
             }
         }
@@ -450,7 +456,7 @@ namespace DEVPlanner
 				}
 				else
 				{
-					ROS_ERROR_COND(VERBOSE_OUTPUT, "A-star error");
+					ROS_ERROR_COND(DEBUG_OUTPUT, "A-star error");
 					segment_ids.erase(segment_ids.begin() + i);
 					--i;
 				}
@@ -562,7 +568,7 @@ namespace DEVPlanner
 						}
 				}
 				else
-					ROS_WARN_COND(VERBOSE_OUTPUT, "Failed to generate direction. It doesn't matter.");
+					ROS_WARN_COND(DEBUG_OUTPUT, "Failed to generate direction. It doesn't matter.");
 			}
 
 			force_stop_type_ = STOP_FOR_REBOUND;
@@ -669,7 +675,9 @@ namespace DEVPlanner
         }
 
         // Preparision 1: Some mise params
-        ros::Time t0 = ros::Time::now(), t1, t2;
+        #if DEBUG_OUTPUT
+            ros::Time t0 = ros::Time::now(), t1, t2;
+        #endif
         int restart_nums = 0, rebound_times = 0;
         bool flag_force_return, flag_still_unsafe, flag_success;
 
@@ -707,7 +715,9 @@ namespace DEVPlanner
             flag_success = false;
 
             /* ---------- optimize ---------- */
-            t1 = ros::Time::now();
+            #if DEBUG_OUTPUT
+                t1 = ros::Time::now();
+            #endif
             int result = lbfgs::lbfgs_optimize(
                 variable_num_,
                 x_init,
@@ -718,9 +728,11 @@ namespace DEVPlanner
                 this,
                 &lbfgs_params);
 
-            t2 = ros::Time::now();
-            double time_ms = (t2 - t1).toSec() * 1000;
-            double total_time_ms = (t2 - t0).toSec() * 1000;
+            #if DEBUG_OUTPUT
+                t2 = ros::Time::now();
+                double time_ms = (t2 - t1).toSec() * 1000;
+                double total_time_ms = (t2 - t0).toSec() * 1000;
+            #endif
 
             /* ---------- get result and check collision ---------- */
             if (result == lbfgs::LBFGS_CONVERGENCE ||
@@ -754,7 +766,7 @@ namespace DEVPlanner
             else
             {
                 PRINTF_COND("iter=%d, time(ms)=%f, error\n", iter_num_, time_ms);
-                ROS_WARN_COND(VERBOSE_OUTPUT, "Solver error. Return = %d, %s. Skip this planning.", result, lbfgs::lbfgs_strerror(result));
+                ROS_WARN_COND(DEBUG_OUTPUT, "Solver error. Return = %d, %s. Skip this planning.", result, lbfgs::lbfgs_strerror(result));
             }
 
         } while ((flag_still_unsafe && restart_nums < 3) ||
@@ -769,7 +781,7 @@ namespace DEVPlanner
         PolyTrajOptimizer *opt = reinterpret_cast<PolyTrajOptimizer *>(func_data);
 
         Eigen::Map<const Eigen::MatrixXd> P(x, 3, opt->piece_num_ - 1);
-        // Eigen::VectorXd T(Eigen::VectorXd::Constant(piece_nums, opt->t2T(x[n - 1]))); // same t
+        
         Eigen::Map<const Eigen::VectorXd> t(x + (3 * (opt->piece_num_ - 1)), opt->piece_num_);
         Eigen::Map<Eigen::MatrixXd> gradP(grad, 3, opt->piece_num_ - 1);
         Eigen::Map<Eigen::VectorXd> gradt(grad + (3 * (opt->piece_num_ - 1)), opt->piece_num_);
@@ -777,7 +789,7 @@ namespace DEVPlanner
 
         Eigen::VectorXd gradT(opt->piece_num_);
         double smoo_cost = 0, time_cost = 0;
-        Eigen::VectorXd obs_swarm_feas_qvar_costs(4);
+        double integral_cost = 0;
 
         opt->VirtualT2RealT(t, T); // Unbounded virtual time to real time
 
@@ -785,7 +797,10 @@ namespace DEVPlanner
 
 		opt->jerkOpt_.initGradCost(gradT, smoo_cost);
 
-        opt->addPVAJGradCost2CT(gradT, obs_swarm_feas_qvar_costs, opt->config_.constraint_points_perPiece); // Time int cost
+        double SmoothingEps = 1.0e-2;
+        
+        opt->attachPenaltyFunctional(T, opt->jerkOpt_.get_b(), SmoothingEps,
+                                     opt->flatmap, integral_cost, gradT);
 
         if (opt->allowRebound())
         {
@@ -797,7 +812,8 @@ namespace DEVPlanner
         opt->VirtualTGradCost(T, t, gradT, gradt, time_cost); // Real time back to virtual time
 
         opt->iter_num_ += 1;
-        return smoo_cost + obs_swarm_feas_qvar_costs.sum() + time_cost;
+        
+        return smoo_cost + integral_cost + time_cost;
     }
 
     int PolyTrajOptimizer::earlyExitCallback(void *func_data, const double *x, const double *g, const double fx, const double xnorm, const double gnorm, const double step, int n, int k, int ls)
@@ -852,112 +868,176 @@ namespace DEVPlanner
         costT = RT.sum() * config_.wei_time;
     }
 
-    template <typename EIGENVEC>
-    void PolyTrajOptimizer::addPVAJGradCost2CT(EIGENVEC &gdT, Eigen::VectorXd &costs, const int &K)
+    static inline bool smoothedL1(const double &x,
+                                      const double &mu,
+                                      double &f,
+                                      double &df)
     {
-        int N = gdT.size();
-        Eigen::Vector3d pos, vel, acc, jer, sna;
-        Eigen::Vector3d gradp, gradv, grada, gradj;
-        double costp;
-        Eigen::Matrix<double, 6, 1> beta0, beta1, beta2, beta3, beta4;
-        double s1, s2, s3, s4, s5;
-        double step, alpha;
-        Eigen::Matrix<double, 6, 3> gradViolaPc, gradViolaVc, gradViolaAc, gradViolaJc;
-        double gradViolaPt;
-        double omg;
-        int i_dp = 0;
-        costs.setZero();
-
-        // int innerLoop;
-        double t = 0;
-        for (int i = 0; i < N; ++i)
+        if (x < 0.0)
         {
-            const Eigen::Matrix<double, 6, 3> &c = jerkOpt_.get_b().block<6, 3>(i * 6, 0);
-            step = jerkOpt_.get_T1()(i) / K;
-            s1 = 0.0;
-            // innerLoop = K;
+            return false;
+        }
+        else if (x > mu)
+        {
+            f = x - 0.5 * mu;
+            df = 1.0;
+            return true;
+        }
+        else
+        {
+            const double xdmu = x / mu;
+            const double sqrxdmu = xdmu * xdmu;
+            const double mumxd2 = mu - 0.5 * x;
+            f = mumxd2 * sqrxdmu * xdmu;
+            df = sqrxdmu * ((-0.5) * xdmu + 3.0 * mumxd2 / mu);
+            return true;
+        }
+    }
 
-            for (int j = 0; j <= K; ++j)
+    void PolyTrajOptimizer::attachPenaltyFunctional(const Eigen::VectorXd &T,
+                                                    const Eigen::MatrixX3d &coeffs,
+                                                    const double &smoothFactor,
+                                                    flatness::FlatnessMap &flatMap,
+                                                    double &cost,
+                                                    Eigen::VectorXd &gradT)
+    {
+        const double velSqrMax = config_.max_vel * config_.max_vel;
+        const double omgSqrMax = config_.max_omg * config_.max_omg;
+        const double thetaMax = config_.max_tilt_angle;
+        const double thrustMean = 0.5 * (config_.max_thrust + config_.min_thrust);
+        const double thrustRadi = 0.5 * fabs(config_.max_thrust - config_.min_thrust);
+        const double thrustSqrRadi = thrustRadi * thrustRadi;
+
+        const double weightPos = config_.weight_pos;
+        const double weightVel = config_.weight_vel;
+        const double weightOmg = config_.weight_omg;
+        const double weightTheta = config_.weight_theta;
+        const double weightThrust = config_.weight_thrust;
+
+        const int integralResolution = config_.constraint_points_perPiece;
+
+        Eigen::Vector3d pos, vel, acc, jer, sna;
+        Eigen::Vector3d totalGradPos, totalGradVel, totalGradAcc, totalGradJer;
+        double totalGradPsi, totalGradPsiD;
+        double thr, cos_theta;
+        Eigen::Vector4d quat;
+        Eigen::Vector3d omg;
+        double gradThr;
+        Eigen::Vector4d gradQuat;
+        Eigen::Vector3d gradPos, gradVel, gradOmg;
+
+        double step, alpha;
+        double s1, s2, s3, s4, s5;
+        Eigen::Matrix<double, 6, 1> beta0, beta1, beta2, beta3, beta4;
+        Eigen::Vector3d outerNormal;
+        double violaPos, violaVel, violaOmg, violaTheta, violaThrust;
+        double violaPosPenaD, violaVelPenaD, violaOmgPenaD, violaThetaPenaD, violaThrustPenaD;
+        double violaPosPena, violaVelPena, violaOmgPena, violaThetaPena, violaThrustPena;
+        double node, pena;
+        int i_dp = 0;
+
+        const int pieceNum = T.size();
+        const double integralFrac = 1.0 / integralResolution;
+        for (int i = 0; i < pieceNum; i++)
+        {
+            const Eigen::Matrix<double, 6, 3> &c = coeffs.block<6, 3>(i * 6, 0);
+            step = T(i) * integralFrac;
+            for (int j = 0; j <= integralResolution; j++)
             {
+                s1 = j * step;
                 s2 = s1 * s1;
                 s3 = s2 * s1;
                 s4 = s2 * s2;
                 s5 = s4 * s1;
-                beta0 << 1.0, s1, s2, s3, s4, s5;
-                beta1 << 0.0, 1.0, 2.0 * s1, 3.0 * s2, 4.0 * s3, 5.0 * s4;
-                beta2 << 0.0, 0.0, 2.0, 6.0 * s1, 12.0 * s2, 20.0 * s3;
-                beta3 << 0.0, 0.0, 0.0, 6.0, 24.0 * s1, 60.0 * s2;
-                beta4 << 0.0, 0.0, 0.0, 0.0, 24.0, 120.0 * s1;
-                alpha = 1.0 / K * j;
+                beta0(0) = 1.0, beta0(1) = s1, beta0(2) = s2, beta0(3) = s3, beta0(4) = s4, beta0(5) = s5;
+                beta1(0) = 0.0, beta1(1) = 1.0, beta1(2) = 2.0 * s1, beta1(3) = 3.0 * s2, beta1(4) = 4.0 * s3, beta1(5) = 5.0 * s4;
+                beta2(0) = 0.0, beta2(1) = 0.0, beta2(2) = 2.0, beta2(3) = 6.0 * s1, beta2(4) = 12.0 * s2, beta2(5) = 20.0 * s3;
+                beta3(0) = 0.0, beta3(1) = 0.0, beta3(2) = 0.0, beta3(3) = 6.0, beta3(4) = 24.0 * s1, beta3(5) = 60.0 * s2;
+                beta4(0) = 0.0, beta4(1) = 0.0, beta4(2) = 0.0, beta4(3) = 0.0, beta4(4) = 24.0, beta4(5) = 120.0 * s1;
                 pos = c.transpose() * beta0;
                 vel = c.transpose() * beta1;
                 acc = c.transpose() * beta2;
                 jer = c.transpose() * beta3;
                 sna = c.transpose() * beta4;
 
-                omg = (j == 0 || j == K) ? 0.5 : 1.0;
+                flatMap.forward(vel, acc, jer, 0.0, 0.0, thr, quat, omg);
 
+                violaVel = vel.squaredNorm() - velSqrMax;
+                violaOmg = omg.squaredNorm() - omgSqrMax;
+                cos_theta = 1.0 - 2.0 * (quat(1) * quat(1) + quat(2) * quat(2));
+                violaTheta = acos(cos_theta) - thetaMax;
+                violaThrust = (thr - thrustMean) * (thr - thrustMean) - thrustSqrRadi;
+
+                gradThr = 0.0;
+                gradQuat.setZero();
+                gradPos.setZero(), gradVel.setZero(), gradOmg.setZero();
+                pena = 0.0;
+                
                 cps_.points.col(i_dp) = pos;
 
                 // collision
-                if (obstacleGradCostP(i_dp, pos, gradp, costp))
+                if (obstacleGradCostPos(i_dp, pos, gradPos, violaPos))
                 {
-                    gradViolaPc = beta0 * gradp.transpose();
-                    gradViolaPt = alpha * gradp.transpose() * vel;
-                    jerkOpt_.get_gdC().block<6, 3>(i * 6, 0) += omg * step * gradViolaPc;
-                    gdT(i) += omg * (costp / K + step * gradViolaPt);
-                    costs(0) += omg * step * costp;
+                    if(smoothedL1(violaPos, smoothFactor, violaPosPena, violaPosPenaD))
+                    {
+                        gradPos *= weightPos * violaPosPenaD;
+                        pena += weightPos * violaPosPena;
+                    }
                 }
 
-                s1 += step;
-                if (j != K || (j == K && i == N - 1))
-                {
-                    ++i_dp;
-                }
-            }
-
-            t += jerkOpt_.get_T1()(i);
-        }
-
-        // quratic variance
-        Eigen::MatrixXd gdp;
-        double var;
-        // lengthVarianceWithGradCost2p(cps_.points, K, gdp, var);
-        distanceSqrVarianceWithGradCost2p(cps_.points, gdp, var);
-
-        i_dp = 0;
-        for (int i = 0; i < N; ++i)
-        {
-            step = jerkOpt_.get_T1()(i) / K;
-            s1 = 0.0;
-
-            for (int j = 0; j <= K; ++j)
-            {
-                s2 = s1 * s1;
-                s3 = s2 * s1;
-                s4 = s2 * s2;
-                s5 = s4 * s1;
-                beta0 << 1.0, s1, s2, s3, s4, s5;
-                beta1 << 0.0, 1.0, 2.0 * s1, 3.0 * s2, 4.0 * s3, 5.0 * s4;
-                alpha = 1.0 / K * j;
-                vel = jerkOpt_.get_b().block<6, 3>(i * 6, 0).transpose() * beta1;
-
-                omg = (j == 0 || j == K) ? 0.5 : 1.0;
-
-                gradViolaPc = beta0 * gdp.col(i_dp).transpose();
-                gradViolaPt = alpha * gdp.col(i_dp).transpose() * vel;
-                jerkOpt_.get_gdC().block<6, 3>(i * 6, 0) += omg * gradViolaPc;
-                gdT(i) += omg * (gradViolaPt);
-
-                s1 += step;
-                if (j != K || (j == K && i == N - 1))
+                if (j != integralResolution || (j == integralResolution && i == pieceNum - 1))
                 {
                     ++i_dp;
                 }
+
+                if (smoothedL1(violaVel, smoothFactor, violaVelPena, violaVelPenaD))
+                {
+                    gradVel += weightVel * violaVelPenaD * 2.0 * vel;
+                    pena += weightVel * violaVelPena;
+                }
+
+                if (smoothedL1(violaOmg, smoothFactor, violaOmgPena, violaOmgPenaD))
+                {
+                    gradOmg += weightOmg * violaOmgPenaD * 2.0 * omg;
+                    pena += weightOmg * violaOmgPena;
+                }
+
+                if (smoothedL1(violaTheta, smoothFactor, violaThetaPena, violaThetaPenaD))
+                {
+                    gradQuat += weightTheta * violaThetaPenaD /
+                                sqrt(1.0 - cos_theta * cos_theta) * 4.0 *
+                                Eigen::Vector4d(0.0, quat(1), quat(2), 0.0);
+                    pena += weightTheta * violaThetaPena;
+                }
+
+                if (smoothedL1(violaThrust, smoothFactor, violaThrustPena, violaThrustPenaD))
+                {
+                    gradThr += weightThrust * violaThrustPenaD * 2.0 * (thr - thrustMean);
+                    pena += weightThrust * violaThrustPena;
+                }
+
+                flatMap.backward(gradPos, gradVel, gradThr, gradQuat, gradOmg,
+                                    totalGradPos, totalGradVel, totalGradAcc, totalGradJer,
+                                    totalGradPsi, totalGradPsiD);
+
+                node = (j == 0 || j == integralResolution) ? 0.5 : 1.0;
+                alpha = j * integralFrac;
+                jerkOpt_.get_gdC().block<6, 3>(i * 6, 0) += (beta0 * totalGradPos.transpose() +
+                                                            beta1 * totalGradVel.transpose() +
+                                                            beta2 * totalGradAcc.transpose() +
+                                                            beta3 * totalGradJer.transpose()) *
+                                                            node * step;
+                gradT(i) += (totalGradPos.dot(vel) +
+                                totalGradVel.dot(acc) +
+                                totalGradAcc.dot(jer) +
+                                totalGradJer.dot(sna)) *
+                                alpha * node * step +
+                            node * integralFrac * pena;
+                cost += node * step * pena;
             }
         }
 
-        costs(3) += var;
+        return;
     }
 
 	bool PolyTrajOptimizer::allowRebound(void)
@@ -983,15 +1063,13 @@ namespace DEVPlanner
 		return true;
 	}
 
-    bool PolyTrajOptimizer::obstacleGradCostP(const int i_dp,
+    bool PolyTrajOptimizer::obstacleGradCostPos(const int i_dp,
                                               const Eigen::Vector3d &p,
                                               Eigen::Vector3d &gradp,
                                               double &costp)
     {
         if (i_dp == 0 || i_dp > ConstraintPoints::two_thirds_id(cps_.points, touch_goal_)) // only apply to first 2/3
-        return false;
-
-        bool ret = false;
+            return false;
 
         gradp.setZero();
         costp = 0;
@@ -1002,55 +1080,12 @@ namespace DEVPlanner
             Eigen::Vector3d ray = (p - cps_.base_point[i_dp][j]);
             double dist = ray.dot(cps_.direction[i_dp][j]);
             double dist_err = config_.obs_clearance - dist;
-            double dist_err_soft = config_.obs_clearance_soft - dist;
             Eigen::Vector3d dist_grad = cps_.direction[i_dp][j];
 
-            if (dist_err > 0)
-            {
-                ret = true;
-                costp += config_.wei_obs * pow(dist_err, 3);
-                gradp += -config_.wei_obs * 3.0 * dist_err * dist_err * dist_grad;
-            }
-
-            if (dist_err_soft > 0)
-            {
-                ret = true;
-                double r = 0.05;
-                double rsqr = r * r;
-                double term = sqrt(1.0 + dist_err_soft * dist_err_soft / rsqr);
-                costp += config_.wei_obs_soft * rsqr * (term - 1.0);
-                gradp += -config_.wei_obs_soft * dist_err_soft / term * dist_grad;
-            }
+            costp += config_.wei_obs * pow(dist_err, 3);
+            gradp += -config_.wei_obs * 3.0 * dist_err * dist_err * dist_grad;
         }
 
-        return ret;
-    }
-
-    void PolyTrajOptimizer::distanceSqrVarianceWithGradCost2p(const Eigen::MatrixXd &ps,
-                                                              Eigen::MatrixXd &gdp,
-                                                              double &var)
-    {
-        int N = ps.cols() - 1;
-        Eigen::MatrixXd dps = ps.rightCols(N) - ps.leftCols(N);
-        Eigen::VectorXd dsqrs = dps.colwise().squaredNorm().transpose();
-        // double dsqrsum = dsqrs.sum();
-        double dquarsum = dsqrs.squaredNorm();
-        // double dsqrmean = dsqrsum / N;
-        double dquarmean = dquarsum / N;
-        var = config_.wei_sqrvar * (dquarmean);
-        gdp.resize(3, N + 1);
-        gdp.setZero();
-        for (int i = 0; i <= N; i++)
-        {
-            if (i != 0)
-            {
-                gdp.col(i) += config_.wei_sqrvar * (4.0 * (dsqrs(i - 1)) / N * dps.col(i - 1));
-            }
-            if (i != N)
-            {
-                gdp.col(i) += config_.wei_sqrvar * (-4.0 * (dsqrs(i)) / N * dps.col(i));
-            }
-        }
-        return;
+        return true;
     }
 } // namespace DEVPlanner

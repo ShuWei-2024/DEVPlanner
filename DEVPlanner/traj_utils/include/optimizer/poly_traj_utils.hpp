@@ -10,7 +10,6 @@
 
 namespace poly_traj
 {
-
     // Polynomial order and trajectory dimension are fixed here
     typedef Eigen::Matrix<double, 3, 6> CoefficientMat;
     typedef Eigen::Matrix<double, 3, 5> VelCoefficientMat;
