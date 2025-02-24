@@ -701,7 +701,6 @@ namespace mapManager{
 		// raycasting and update occupancy
 		this->raycastUpdate();
 
-
 		// clear local map
 		if (this->cleanLocalMap_){
 			this->cleanLocalMap();

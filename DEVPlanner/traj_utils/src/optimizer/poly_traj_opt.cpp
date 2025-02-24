@@ -44,7 +44,7 @@ namespace DEVPlanner
         bool flag_got_start = false, flag_got_end = false, flag_got_end_maybe = false;
         int i_end = ConstraintPoints::two_thirds_id(init_points, touch_goal_); // only check closed 2/3 points.
 
-        ego_planner::PtsChk_t pts_check;
+        PtsChk_t pts_check;
         if (!computePointsToCheck(traj, i_end, pts_check)) // 在分段点间采样检查点
         {
             return CHK_RET::ERR;
@@ -580,8 +580,9 @@ namespace DEVPlanner
 
     bool PolyTrajOptimizer::computePointsToCheck(poly_traj::Trajectory &traj,
                                                  int id_cps_end,
-                                                 ego_planner::PtsChk_t &pts_check)
+                                                 PtsChk_t &pts_check)
     {
+        // id_cps_end 要检查的小段分段点个数
         pts_check.clear();
         pts_check.resize(id_cps_end);
         // RES 每个栅格多少米
@@ -626,12 +627,12 @@ namespace DEVPlanner
                 }
             }
 
-            // 每条轨迹分 N 个大段，每个大段分 cps_num_prePiece_ 个小段
+            // 每条轨迹分 N 个大段，每个大段分 constraint_points_perPiece 个小段
             // id_piece_curr: 当前在哪个大段的轨迹
-            // cps_num_prePiece_: 每个大段轨迹有多少个小段轨迹
+            // constraint_points_perPiece: 每个大段轨迹有多少个小段轨迹
             // t_seg_start(id_piece_curr): 当前这个大段轨迹的起始时间
             // durations(id_piece_curr): 当前大段的持续时间
-            // durations(id_piece_curr) / cps_num_prePiece_ 当前大段中每个小段持续时间
+            // durations(id_piece_curr) / constraint_points_perPiece 当前大段中每个小段持续时间
             // next_t_stp: 当前小段的起始时间
             const double next_t_stp = t_seg_start(id_piece_curr) + durations(id_piece_curr) / config_.constraint_points_perPiece * ((id_cps_curr + 1) - config_.constraint_points_perPiece * id_piece_curr);
             if (t >= next_t_stp)
@@ -781,13 +782,13 @@ namespace DEVPlanner
         PolyTrajOptimizer *opt = reinterpret_cast<PolyTrajOptimizer *>(func_data);
 
         Eigen::Map<const Eigen::MatrixXd> P(x, 3, opt->piece_num_ - 1);
-        
         Eigen::Map<const Eigen::VectorXd> t(x + (3 * (opt->piece_num_ - 1)), opt->piece_num_);
         Eigen::Map<Eigen::MatrixXd> gradP(grad, 3, opt->piece_num_ - 1);
         Eigen::Map<Eigen::VectorXd> gradt(grad + (3 * (opt->piece_num_ - 1)), opt->piece_num_);
+        
         Eigen::VectorXd T(opt->piece_num_);
-
         Eigen::VectorXd gradT(opt->piece_num_);
+        
         double smoo_cost = 0, time_cost = 0;
         double integral_cost = 0;
 

@@ -1,0 +1,9 @@
+rosbag record --tcpnodelay \
+/goal_point \
+/global_list \
+/optimal_list \
+/a_star_list \
+/init_list \
+/position_cmd \
+/mavros/setpoint_raw/attitude \
+/mavros/local_position/pose

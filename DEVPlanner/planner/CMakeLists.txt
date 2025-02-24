@@ -27,7 +27,9 @@ include_directories(
 
 add_executable(dev_planner_node 
               src/dev_planner_node.cpp
-              src/planner_manager.cpp)
+              src/planner_manager.cpp
+              src/global_planner.cpp
+              src/local_planner.cpp)
 
 target_link_libraries(dev_planner_node
   ${catkin_LIBRARIES}

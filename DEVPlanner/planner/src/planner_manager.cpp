@@ -2,18 +2,18 @@
 
 namespace DEVPlanner
 {
-    plannerManager::plannerManager(const ros::NodeHandle& nh) 
+    PlannerManager::PlannerManager(const ros::NodeHandle& nh) 
 	: nh_(nh),
 	 config_(nh)
     {
-        if (config_.useFakeDetector)
+        if (config_.use_fake_detector)
         {
 			// initialize fake detector
 			detector_.reset(new onboardDetector::fakeDetector (nh_));	
 			map_.reset(new mapManager::dynamicMap (nh_, false));
 
 			// free map callback
-			freeMapTimer_ = nh_.createTimer(ros::Duration(0.01), &plannerManager::freeMapCB, this);
+			freeMapTimer_ = nh_.createTimer(ros::Duration(0.01), &PlannerManager::freeMapCB, this);
 		}
 
 		visualization_.reset(new ego_planner::PlanningVisualization(nh_));
@@ -21,23 +21,30 @@ namespace DEVPlanner
 		ploy_traj_opt_.reset(new PolyTrajOptimizer(config_));
     	ploy_traj_opt_->setEnvironment(map_);
 
-		initSub();
+		local_planner_.reset(new HorizenSearchLocalPlanner(config_, traj_));
+		global_planner_.reset(new MinJerkGlobalPlanner(config_, traj_, local_planner_));
+
+		initPubSub();
 
 		exec_state_ = FSM_EXEC_STATE::INIT;
+		flag_escape_emergency_ = true;
 
-    	exec_timer_ = nh.createTimer(ros::Duration(0.01), &plannerManager::execFSMCB, this);
-   		safety_timer_ = nh.createTimer(ros::Duration(0.05), &plannerManager::checkCollisionCB, this);
+    	exec_timer_ = nh.createTimer(ros::Duration(0.01), &PlannerManager::execFSMCB, this);
+   		safety_timer_ = nh.createTimer(ros::Duration(0.05), &PlannerManager::checkCollisionCB, this);
     }
 
-	void plannerManager::initSub()
+	void PlannerManager::initPubSub()
 	{
-		odomSub_ = nh_.subscribe<nav_msgs::Odometry>(config_.odomTopic, 100, &plannerManager::odomCB, this,
+		odomSub_ = nh_.subscribe<nav_msgs::Odometry>(config_.odom_topic, 100, &PlannerManager::odomCB, this,
 													 ros::TransportHints().tcpNoDelay());
-		goalSub_ = nh_.subscribe(config_.targetTopic, 1, &plannerManager::goalCB, this,
+		goalSub_ = nh_.subscribe(config_.target_topic, 1, &PlannerManager::goalCB, this,
 								 ros::TransportHints().tcpNoDelay());
+
+		poly_traj_pub_ = nh_.advertise<traj_utils::PolyTraj>(config_.poly_traj_topic, 10);
+    	heartbeat_pub_ = nh_.advertise<std_msgs::Empty>("/heartbeat", 10);
 	}
 
-    void plannerManager::freeMapCB(const ros::TimerEvent&)
+    void PlannerManager::freeMapCB(const ros::TimerEvent&)
     {
 		std::vector<onboardDetector::box3D> obstacles;
 		std::vector<std::pair<Eigen::Vector3d, Eigen::Vector3d>> freeRegions;
@@ -60,27 +67,32 @@ namespace DEVPlanner
 		map_->freeRegions(freeRegions);
 	}
 
-	void plannerManager::execFSMCB(const ros::TimerEvent&)
+	void PlannerManager::execFSMCB(const ros::TimerEvent&)
 	{
 		exec_timer_.stop();
 
-		static int fsm_num = 0;
-		fsm_num++;
-		if (fsm_num == 100)
-		{
-			printFSMExecState();
-			if (!odomReceived_)
-				cout << "no odom." << endl;
-			if (!targetReceived_)
-				cout << "wait for goal or trigger." << endl;
-			fsm_num = 0;
-		}
+		std_msgs::Empty heartbeat_msg;
+    	heartbeat_pub_.publish(heartbeat_msg);
+		
+		#if 0
+			static int fsm_num = 0;
+			fsm_num++;
+			if (fsm_num == 100)
+			{
+				printFSMExecState();
+				if (!odom_received_)
+					cout << "no odom." << endl;
+				if (!target_received_)
+					cout << "wait for goal or trigger." << endl;
+				fsm_num = 0;
+			}
+		#endif
 
 		switch (exec_state_)
 		{
 			case INIT:
 			{
-				if (!odomReceived_)
+				if (!odom_received_)
 				{
 					goto force_return;
 				}
@@ -90,7 +102,7 @@ namespace DEVPlanner
 
 			case WAIT_TARGET:
 			{
-				if (!targetReceived_)
+				if (!target_received_)
 					goto force_return;
 				else
 				{
@@ -102,8 +114,7 @@ namespace DEVPlanner
 
 			case GEN_NEW_TRAJ:
 			{
-				bool success = planFromGlobalTraj(10); // zx-todo
-				if (success)
+				if (planFromCurrentPos(10))
 				{
 					changeFSMExecState(EXEC_TRAJ, "FSM");
 				}
@@ -111,6 +122,71 @@ namespace DEVPlanner
 				{
 					changeFSMExecState(GEN_NEW_TRAJ, "FSM");
 				}
+
+				break;
+			}
+
+			case REPLAN_TRAJ:
+			{
+				if (planFromLocalTraj(1))
+				{
+					changeFSMExecState(EXEC_TRAJ, "FSM");
+					flag_escape_emergency_ = true;
+				}
+				else
+				{
+					changeFSMExecState(REPLAN_TRAJ, "FSM");
+				}
+
+				break;
+			}
+
+			case EXEC_TRAJ:
+			{
+				/* determine if need to replan */
+				LocalTrajData *info = &traj_.local_traj;
+				double t_cur = ros::Time::now().toSec() - info->start_time;
+				t_cur = min(info->duration, t_cur);
+
+				bool touch_the_goal = ((local_target_pt_ - final_goal_).norm() < 1e-2);
+
+				const PtsChk_t* chk_ptr = &traj_.local_traj.pts_chk;
+				
+				bool close_to_current_traj_end = (chk_ptr->size() >= 1 && chk_ptr->back().size() >= 1) ? (chk_ptr->back().back().first - t_cur) < config_.emergency_thresh_time : false;
+
+				if (mondifyInCollisionFinalGoal()) // case 1: find that current goal is in obstacles
+				{
+					// pass
+				}
+				else if ((t_cur > info->duration - 1e-2) && touch_the_goal) // case 2: the final waypoint reached
+				{
+					have_target_ = false;
+					target_received_ = false;
+
+					/* The navigation task completed */
+					changeFSMExecState(WAIT_TARGET, "FSM");
+				}
+				else if (t_cur > config_.replan_thresh || (!touch_the_goal && close_to_current_traj_end)) // case 3: time to perform next replan
+				{
+					changeFSMExecState(REPLAN_TRAJ, "FSM");
+				}
+
+				break;
+			}
+
+			case EMERGENCY_STOP:
+			{
+				if (flag_escape_emergency_) // Avoiding repeated calls
+				{
+					emergencyStop(curr_pos_);
+				}
+				else
+				{
+					if (curr_vel_.norm() < 0.1)
+						changeFSMExecState(GEN_NEW_TRAJ, "FSM");
+				}
+
+				flag_escape_emergency_ = false;
 				break;
 			}
 
@@ -122,12 +198,81 @@ namespace DEVPlanner
     	exec_timer_.start();
 	}
 
-	void plannerManager::checkCollisionCB(const ros::TimerEvent&)
+	void PlannerManager::checkCollisionCB(const ros::TimerEvent&)
 	{
+		/* --------- collision check data ---------- */
+		LocalTrajData *info = &traj_.local_traj;
+		
+		const double t_cur = ros::Time::now().toSec() - info->start_time;
+		PtsChk_t pts_chk = info->pts_chk;
 
+		if (exec_state_ == WAIT_TARGET || info->traj_id <= 0)
+			return;
+
+		/* ---------- check trajectory ---------- */
+		double t_temp = t_cur; // t_temp will be changed in the next function!
+		int i_start = info->traj.locatePieceIdx(t_temp);
+
+		if (i_start >= (int)pts_chk.size())
+		{
+			return;
+		}
+		size_t j_start = 0;
+		for (; i_start < (int)pts_chk.size(); ++i_start)
+		{
+			for (j_start = 0; j_start < pts_chk[i_start].size(); ++j_start)
+			{
+				if (pts_chk[i_start][j_start].first > t_cur)
+				{
+					goto find_ij_start;
+				}
+			}
+		}
+	find_ij_start:;
+
+		const bool touch_the_end = ((local_target_pt_ - final_goal_).norm() < 1e-2);
+		size_t i_end = touch_the_end ? pts_chk.size() : pts_chk.size() * 3 / 4;
+		for (size_t i = i_start; i < i_end; ++i)
+		{
+			for (size_t j = j_start; j < pts_chk[i].size(); ++j)
+			{
+				double t = pts_chk[i][j].first;
+				Eigen::Vector3d p = pts_chk[i][j].second;
+
+				bool dangerous = false;
+				dangerous |= map_->isInflatedOccupied(p);
+
+				if (dangerous)
+				{
+					/* Handle the collided case immediately */
+					if (planFromLocalTraj()) // Make a chance
+					{
+						ROS_INFO("Plan success when detect collision. %f", t / info->duration);
+						changeFSMExecState(EXEC_TRAJ, "SAFETY");
+						return;
+					}
+					else
+					{
+						if (t - t_cur < config_.emergency_thresh_time)
+						{
+							ROS_WARN("Emergency stop! time=%f", t - t_cur);
+							changeFSMExecState(EMERGENCY_STOP, "SAFETY");
+						}
+						else
+						{
+							ROS_WARN("current traj in collision, replan.");
+							changeFSMExecState(REPLAN_TRAJ, "SAFETY");
+						}
+						return;
+					}
+					break;
+				}
+			}
+			j_start = 0;
+		}
 	}
 
-	void plannerManager::goalCB(const geometry_msgs::PoseStamped::ConstPtr& msg)
+	void PlannerManager::goalCB(const geometry_msgs::PoseStamped::ConstPtr& msg)
 	{
 		if (msg->pose.position.z < -0.1)
 			return;
@@ -139,36 +284,36 @@ namespace DEVPlanner
 		Eigen::Vector3d end_wp(msg->pose.position.x, msg->pose.position.y, 1.0);
 		if (planNextWaypoint(end_wp))
 		{
-			targetReceived_ = true;
+			target_received_ = true;
 		}
 	}
 
-	void plannerManager::odomCB(const nav_msgs::Odometry::ConstPtr &odom)
+	void PlannerManager::odomCB(const nav_msgs::Odometry::ConstPtr &odom)
 	{
 		odom_ = *odom;
 		
-		currPos_(0) = odom_.pose.pose.position.x;
-		currPos_(1) = odom_.pose.pose.position.y;
-		currPos_(2) = odom_.pose.pose.position.z;
+		curr_pos_(0) = odom_.pose.pose.position.x;
+		curr_pos_(1) = odom_.pose.pose.position.y;
+		curr_pos_(2) = odom_.pose.pose.position.z;
 
-		currVel_(0) = odom_.twist.twist.linear.x;
-    	currVel_(1) = odom_.twist.twist.linear.y;
-    	currVel_(2) = odom_.twist.twist.linear.z;
+		curr_vel_(0) = odom_.twist.twist.linear.x;
+    	curr_vel_(1) = odom_.twist.twist.linear.y;
+    	curr_vel_(2) = odom_.twist.twist.linear.z;
 		
-		if (!odomReceived_)
+		if (!odom_received_)
 		{
-			odomReceived_ = true;
+			odom_received_ = true;
 		}
 	}
 
-	void plannerManager::printFSMExecState()
+	void PlannerManager::printFSMExecState()
 	{
 		static string state_str[8] = {"INIT", "WAIT_TARGET", "GEN_NEW_TRAJ", "REPLAN_TRAJ", "EXEC_TRAJ", "EMERGENCY_STOP", "SEQUENTIAL_START"};
 
 		cout << "[FSM]: state: " + state_str[int(exec_state_)] << endl;
 	}
 
-	void plannerManager::changeFSMExecState(FSM_EXEC_STATE new_state, string pos_call)
+	void PlannerManager::changeFSMExecState(FSM_EXEC_STATE new_state, string pos_call)
 	{
 		static string state_str[8] = {"INIT", "WAIT_TARGET", "GEN_NEW_TRAJ", "REPLAN_TRAJ", "EXEC_TRAJ", "EMERGENCY_STOP", "SEQUENTIAL_START"};
 		int pre_s = int(exec_state_);
@@ -178,19 +323,46 @@ namespace DEVPlanner
 		cout << "[" + pos_call + "]: from " + state_str[pre_s] + " to " + state_str[int(new_state)] << endl;
 	}
 
-	bool plannerManager::planNextWaypoint(const Eigen::Vector3d next_wp)
+	bool PlannerManager::mondifyInCollisionFinalGoal()
+	{
+		if (map_->isInflatedOccupied(final_goal_))
+		{
+			Eigen::Vector3d orig_goal = final_goal_;
+			double t_step = map_->getRes() / config_.max_vel;
+			for (double t = traj_.global_traj.duration; t > 0; t -= t_step)
+			{
+				Eigen::Vector3d pt = traj_.global_traj.traj.getPos(t);
+				if (!map_->isInflatedOccupied(pt))
+				{
+					if (planNextWaypoint(pt)) // final_goal_=pt inside if success
+					{
+						ROS_INFO("Current in-collision waypoint (%.3f, %.3f %.3f) has been modified to (%.3f, %.3f %.3f)",
+								orig_goal(0), orig_goal(1), orig_goal(2), final_goal_(0), final_goal_(1), final_goal_(2));
+						return true;
+					}
+				}
+
+				if (t <= t_step)
+				{
+					ROS_ERROR("Can't find any collision-free point on global traj.");
+				}
+			}
+		}
+
+		return false;
+	}
+
+	bool PlannerManager::planNextWaypoint(const Eigen::Vector3d next_wp)
 	{
 		bool success = false;
 
 		std::vector<Eigen::Vector3d> one_pt_wps;
 		one_pt_wps.push_back(next_wp);
 
-		success = planGlobalTrajWaypoints(currPos_, currVel_, 
-										  Eigen::Vector3d::Zero(),
-										  one_pt_wps, Eigen::Vector3d::Zero(),
-									      Eigen::Vector3d::Zero());
-
-		// visualization_->displayGoalPoint(next_wp, Eigen::Vector4d(0, 0.5, 0.5, 1), 0.3, 0);
+		success = global_planner_->planGlobalTraj(curr_pos_, curr_vel_, 
+													Eigen::Vector3d::Zero(),
+													one_pt_wps, Eigen::Vector3d::Zero(),
+													Eigen::Vector3d::Zero());
 
 		if (success)
 		{
@@ -218,9 +390,7 @@ namespace DEVPlanner
 
 				changeFSMExecState(REPLAN_TRAJ, "TRIG");
 			}
-			
-			// DEBUG
-			// visualization_->displayGoalPoint(final_goal_, Eigen::Vector4d(1, 0, 0, 1), 0.3, 0);
+					
 			visualization_->displayGlobalPathList(gloabl_traj, 0.1, 0);
 		}
 		else
@@ -231,72 +401,13 @@ namespace DEVPlanner
 		return success;
 	}
 
-	bool plannerManager::planGlobalTrajWaypoints(
-      const Eigen::Vector3d &start_pos, const Eigen::Vector3d &start_vel,
-      const Eigen::Vector3d &start_acc, const std::vector<Eigen::Vector3d> &waypoints,
-      const Eigen::Vector3d &end_vel, const Eigen::Vector3d &end_acc)
+	bool PlannerManager::planFromCurrentPos(const int trial_times)
 	{
-		poly_traj::MinJerkOpt globalMJO;
-		Eigen::Matrix<double, 3, 3> headState, tailState;
-		headState << start_pos, start_vel, start_acc;
-		tailState << waypoints.back(), end_vel, end_acc;
-		Eigen::MatrixXd innerPts;
-
-		// 获取内部点
-		if (waypoints.size() > 1)
-		{
-			innerPts.resize(3, waypoints.size() - 1);
-			for (int i = 0; i < (int)waypoints.size() - 1; ++i)
-			{
-				innerPts.col(i) = waypoints[i];
-			}
-		}
-
-		globalMJO.reset(headState, tailState, waypoints.size());
-
-		double des_vel = config_.max_vel / 1.5;
-		Eigen::VectorXd time_vec(waypoints.size());
-
-		for (int j = 0; j < 2; ++j)
-		{
-			// 分配每段时间
-			for (size_t i = 0; i < waypoints.size(); ++i)
-			{
-				time_vec(i) = (i == 0) ? (waypoints[0] - start_pos).norm() / des_vel
-									: (waypoints[i] - waypoints[i - 1]).norm() / des_vel;
-			}
-			
-			// 拟合多项式轨迹
-			globalMJO.generate(innerPts, time_vec);
-
-			if (globalMJO.getTraj().getMaxVelRate() < config_.max_vel ||
-				start_vel.norm() > config_.max_vel ||
-				end_vel.norm() > config_.max_vel)
-			{
-				break;
-			}
-
-			// 期望速度太大不满足速度限制
-			des_vel /= 1.5;
-		}
-
-		auto time_now = ros::Time::now();
-		traj_.setGlobalTraj(globalMJO.getTraj(), time_now.toSec());
-
-		return true;
-	}
-
-	bool plannerManager::planFromGlobalTraj(const int trial_times)
-	{
-		start_pt_ = currPos_;
-		start_vel_ = currVel_;
+		start_pt_ = curr_pos_;
+		start_vel_ = curr_vel_;
 		start_acc_.setZero();
 
-		bool flag_random_poly_init = true;
-		// if (timesOfConsecutiveStateCalls().first == 1)
-		// 		flag_random_poly_init = false;
-		// else
-		// 		flag_random_poly_init = true;
+		bool flag_random_poly_init = false;
 
 		for (int i = 0; i < trial_times; i++)
 		{
@@ -304,107 +415,90 @@ namespace DEVPlanner
 			{
 				return true;
 			}
+
+			flag_random_poly_init = true;
 		}
 
 		return false;
 	}
 
-	bool plannerManager::callReboundReplan(bool flag_use_poly_init, bool flag_randomPolyTraj)
+	bool PlannerManager::planFromLocalTraj(const int trial_times /*=1*/)
 	{
-		getLocalTarget(config_.planning_horizen, start_pt_, final_goal_,
-						local_target_pt_, local_target_vel_, touch_goal_);
-		
-		// DEBUG
-		// int conut = 1;
-		// vector<Eigen::Vector3d> local_traj;
-		// local_traj.push_back(local_target_pt_);
-		
-		// while(conut--)
-		// {
-		// 	start_pt_ = local_target_pt_;
-		// 	start_vel_ = local_target_vel_;
-		// 	start_acc_.setZero();
+		LocalTrajData *info = &traj_.local_traj;
+		double t_cur = ros::Time::now().toSec() - info->start_time;
 
-		// 	getLocalTarget(config_.planning_horizen, start_pt_, final_goal_,
-		// 					local_target_pt_, local_target_vel_,
-		// 					touch_goal_);
+		start_pt_ = info->traj.getPos(t_cur);
+		start_vel_ = info->traj.getVel(t_cur);
+		start_acc_ = info->traj.getAcc(t_cur);
+
+		bool success = callReboundReplan(false, false);
+
+		if (!success)
+		{
+			success = callReboundReplan(true, false);
+			if (!success)
+			{
+				for (int i = 0; i < trial_times; i++)
+				{
+					success = callReboundReplan(true, true);
+					if (success)
+						break;
+				}
+
+				if (!success)
+				{
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	bool PlannerManager::callReboundReplan(bool flag_use_poly_init, bool flag_randomPolyTraj)
+	{
+		local_planner_->getNextLocalTarget(config_.planning_horizen, start_pt_, final_goal_,
+										   local_target_pt_, local_target_vel_, touch_goal_);
+		
+		#if 0
+			int conut = 1;
+			vector<Eigen::Vector3d> local_traj;
+			local_traj.push_back(local_target_pt_);
 			
-		// 	local_traj.push_back(local_target_pt_);
-		// }
+			while(conut--)
+			{
+				start_pt_ = local_target_pt_;
+				start_vel_ = local_target_vel_;
+				start_acc_.setZero();
 
-		// visualization_->displayLocalPathList(local_traj, 0.1, 0);
+				local_planner_->getNextLocalTarget(config_.planning_horizen, start_pt_, final_goal_,
+										   		   local_target_pt_, local_target_vel_, touch_goal_);
+				
+				local_traj.push_back(local_target_pt_);
+			}
 
-		bool plan_success = reboundReplan(
-			start_pt_, start_vel_, start_acc_,
-			local_target_pt_, local_target_vel_,
-			(have_new_target_ || flag_use_poly_init),
-			flag_randomPolyTraj, touch_goal_);
+			visualization_->displayLocalPathList(local_traj, 0.1, 0);
+		#endif
+
+		bool plan_success = reboundReplan(start_pt_, start_vel_, start_acc_,
+										  local_target_pt_, local_target_vel_,
+										  (have_new_target_ || flag_use_poly_init),
+										  flag_randomPolyTraj, touch_goal_);
 
 		have_new_target_ = false;
 
 		if (plan_success)
 		{
-			// traj_utils::PolyTraj poly_msg;
-			// traj_utils::MINCOTraj MINCO_msg;
-			// polyTraj2ROSMsg(poly_msg, MINCO_msg);
-			// poly_traj_pub_.publish(poly_msg);
-			// broadcast_ploytraj_pub_.publish(MINCO_msg);
+			traj_utils::PolyTraj poly_msg;
+			
+			fillpolyTrajMsg(poly_msg);
+			poly_traj_pub_.publish(poly_msg);
 		}
 
 		return plan_success;
 	}
 
-	void plannerManager::getLocalTarget(const double planning_horizen,
-										const Eigen::Vector3d &start_pt,
-										const Eigen::Vector3d &global_end_pt,
-										Eigen::Vector3d &local_target_pos,
-										Eigen::Vector3d &local_target_vel,
-										bool &touch_goal)
-	{
-		double t;
-		touch_goal = false;
-
-		traj_.global_traj.last_glb_t_of_lc_tgt = traj_.global_traj.glb_t_of_lc_tgt;
-
-		double t_step = planning_horizen / 20 / config_.max_vel;
-
-		// 从上次局部规划的目标点开始找下一个局部目标点
-		for (t = traj_.global_traj.glb_t_of_lc_tgt;
-			t < (traj_.global_traj.global_start_time + traj_.global_traj.duration);
-			t += t_step)
-		{
-			Eigen::Vector3d pos_t = traj_.global_traj.traj.getPos(t - traj_.global_traj.global_start_time);
-			double dist = (pos_t - start_pt).norm();
-
-			if (dist >= planning_horizen)
-			{
-				local_target_pos = pos_t;
-				traj_.global_traj.glb_t_of_lc_tgt = t;
-				break;
-			}
-		}
-
-		// 判断是否到达全局目标点
-		if ((t - traj_.global_traj.global_start_time) >= traj_.global_traj.duration - 1e-5 ||
-			((traj_.global_traj.glb_t_of_lc_tgt - traj_.global_traj.global_start_time)  >= traj_.global_traj.duration - 1e-5) ) // Last global point
-		{
-			local_target_pos = global_end_pt;
-			traj_.global_traj.glb_t_of_lc_tgt = traj_.global_traj.global_start_time + traj_.global_traj.duration;
-			touch_goal = true;
-		}
-
-		// 判断是否快要到达全局目标点，如果是则设置目标速度为0,否则设置规划的速度
-		if ((global_end_pt - local_target_pos).norm() < (config_.max_vel * config_.max_vel) / (2 * config_.max_acc))
-		{
-			local_target_vel = Eigen::Vector3d::Zero();
-		}
-		else
-		{
-			local_target_vel = traj_.global_traj.traj.getVel(t - traj_.global_traj.global_start_time);
-		}
-	}
-
-	bool plannerManager::reboundReplan(const Eigen::Vector3d &start_pt,
+	bool PlannerManager::reboundReplan(const Eigen::Vector3d &start_pt,
 									   const Eigen::Vector3d &start_vel,
       								   const Eigen::Vector3d &start_acc,
 									   const Eigen::Vector3d &local_target_pt,
@@ -419,7 +513,6 @@ namespace DEVPlanner
 		
 		cout << "\033[47;30m\n[" << t_start << "] Drone Replan " << count++ << "\033[0m" << endl;
 
-		/*** STEP 1: INIT ***/
 		ploy_traj_opt_->setIfTouchGoal(touch_goal);
 		double ts = config_.polyTraj_piece_length / config_.max_vel * 2;
 
@@ -430,7 +523,6 @@ namespace DEVPlanner
 			return false;
 		}
 
-		// getInitConstraintPoints 调用了两次需要优化
 		Eigen::MatrixXd cstr_pts = initMJO.getInitConstraintPoints(config_.constraint_points_perPiece);
 		vector<std::pair<int, int>> segments;
 		if (ploy_traj_opt_->finelyCheckAndSetConstraintPoints(segments, initMJO, true) == PolyTrajOptimizer::CHK_RET::ERR)
@@ -439,9 +531,9 @@ namespace DEVPlanner
 			return false;
 		}
 
-		cout << "size segments:" << segments.size() << endl;
-
 		t_init = ros::Time::now() - t_start;
+
+		cout << "size segments:" << segments.size() << endl;
 
 		std::vector<Eigen::Vector3d> point_set;
 		for (int i = 0; i < cstr_pts.cols(); ++i)
@@ -450,36 +542,40 @@ namespace DEVPlanner
 
 		t_start = ros::Time::now();
 
-		/*** STEP 2: OPTIMIZE ***/
 		bool flag_success = false;
-		vector<vector<Eigen::Vector3d>> vis_trajs;
+		double final_cost = 0;
+		
 		poly_traj::MinJerkOpt best_MJO;
 		poly_traj::Trajectory initTraj = initMJO.getTraj();
 		int PN = initTraj.getPieceNum();
 		Eigen::MatrixXd all_pos = initTraj.getPositions();
 		Eigen::MatrixXd innerPts = all_pos.block(0, 1, 3, PN - 1);
+		
 		Eigen::Matrix<double, 3, 3> headState, tailState;
+
 		headState << initTraj.getJuncPos(0), initTraj.getJuncVel(0), initTraj.getJuncAcc(0);
 		tailState << initTraj.getJuncPos(PN), initTraj.getJuncVel(PN), initTraj.getJuncAcc(PN);
-		double final_cost;
+		
 		flag_success = ploy_traj_opt_->optimizeTrajectory(headState, tailState,
 														  innerPts, initTraj.getDurations(), final_cost);
 		best_MJO = ploy_traj_opt_->getMinJerkOpt();
 
 		t_opt = ros::Time::now() - t_start;
 
-		/*** STEP 3: Store and display results ***/
 		cout << "Success=" << (flag_success ? "yes" : "no") << endl;
+		
 		if (flag_success)
 		{
 			static double sum_time = 0;
 			static int count_success = 0;
 			sum_time += (t_init + t_opt).toSec();
 			count_success++;
-			printf("Time:\033[42m%.3fms,\033[0m init:%.3fms, optimize:%.3fms, avg=%.3fms\n",
-					(t_init + t_opt).toSec() * 1000, t_init.toSec() * 1000, t_opt.toSec() * 1000, sum_time / count_success * 1000);
+			
+			printf("Time:\033[42m%.3fms,\033[0m init:%.3fms, optimize:%ldms, avg=%.3fms\n",
+					(t_init + t_opt).toSec() * 1000, t_init.toSec() * 1000, t_opt.toNSec(), sum_time / count_success * 1000);
 
 			setLocalTrajFromOpt(best_MJO, touch_goal);
+			
 			cstr_pts = best_MJO.getInitConstraintPoints(config_.constraint_points_perPiece);
 			visualization_->displayOptimalList(cstr_pts, 0);
 
@@ -488,6 +584,7 @@ namespace DEVPlanner
 		else
 		{
 			cstr_pts = ploy_traj_opt_->getMinJerkOpt().getInitConstraintPoints(config_.constraint_points_perPiece);
+			
 			visualization_->displayFailedList(cstr_pts, 0);
 
 			continous_failures_count_++;
@@ -496,7 +593,7 @@ namespace DEVPlanner
 		return flag_success;
 	}
 
-	bool plannerManager::computeInitState(const Eigen::Vector3d &start_pt, const Eigen::Vector3d &start_vel, 
+	bool PlannerManager::computeInitState(const Eigen::Vector3d &start_pt, const Eigen::Vector3d &start_vel, 
 										  const Eigen::Vector3d &start_acc, const Eigen::Vector3d &local_target_pt, 
 										  const Eigen::Vector3d &local_target_vel, const bool flag_polyInit,
 										  const bool flag_randomPolyTraj, const double &ts,
@@ -556,6 +653,7 @@ namespace DEVPlanner
 
 			/* generate the real init trajectory */
 			// 给初始轨迹进行分段，并按给定ts分配时间
+			// piece_nums 决定优化变量P的维度，即：大段 N 的个数
 			piece_nums = round((headState.col(0) - tailState.col(0)).norm() / config_.polyTraj_piece_length);
 			if (piece_nums < 2)
 				piece_nums = 2;
@@ -637,17 +735,64 @@ namespace DEVPlanner
 		return true;
 	}
 
-	bool plannerManager::setLocalTrajFromOpt(const poly_traj::MinJerkOpt &opt, const bool touch_goal)
+	bool PlannerManager::setLocalTrajFromOpt(const poly_traj::MinJerkOpt &opt, const bool touch_goal)
 	{
 		poly_traj::Trajectory traj = opt.getTraj();
 		Eigen::MatrixXd cps = opt.getInitConstraintPoints(config_.constraint_points_perPiece);
-		ego_planner::PtsChk_t pts_to_check;
+		PtsChk_t pts_to_check;
 		bool ret = ploy_traj_opt_->computePointsToCheck(traj, ConstraintPoints::two_thirds_id(cps, touch_goal), pts_to_check);
+		
 		if (ret && pts_to_check.size() >= 1 && pts_to_check.back().size() >= 1)
 		{
-			traj_.setLocalTraj(traj, pts_to_check, ros::Time::now().toSec());
+			local_planner_->setLocalTraj(traj, pts_to_check, ros::Time::now().toSec());
 		}
 
 		return ret;
+	}
+
+	void PlannerManager::fillpolyTrajMsg(traj_utils::PolyTraj &poly_msg)
+	{
+		auto data = &traj_.local_traj;
+		Eigen::VectorXd durs = data->traj.getDurations();
+		int piece_num = data->traj.getPieceNum();
+
+		poly_msg.drone_id = 1;
+		poly_msg.traj_id = data->traj_id;
+		poly_msg.start_time = ros::Time(data->start_time);
+		poly_msg.order = 5; // todo, only support order = 5 now.
+		poly_msg.duration.resize(piece_num);
+		poly_msg.coef_x.resize(6 * piece_num);
+		poly_msg.coef_y.resize(6 * piece_num);
+		poly_msg.coef_z.resize(6 * piece_num);
+		for (int i = 0; i < piece_num; ++i)
+		{
+			poly_msg.duration[i] = durs(i);
+
+			poly_traj::CoefficientMat cMat = data->traj.getPiece(i).getCoeffMat();
+			int i6 = i * 6;
+			for (int j = 0; j < 6; j++)
+			{
+				poly_msg.coef_x[i6 + j] = cMat(0, j);
+				poly_msg.coef_y[i6 + j] = cMat(1, j);
+				poly_msg.coef_z[i6 + j] = cMat(2, j);
+			}
+		}
+	}
+
+	void PlannerManager::emergencyStop(Eigen::Vector3d stop_pos)
+	{
+		auto ZERO = Eigen::Vector3d::Zero();
+		Eigen::Matrix<double, 3, 3> headState, tailState;
+		headState << stop_pos, ZERO, ZERO;
+		tailState = headState;
+		poly_traj::MinJerkOpt stopMJO;
+		stopMJO.reset(headState, tailState, 2);
+		stopMJO.generate(stop_pos, Eigen::Vector2d(1.0, 1.0));
+
+		setLocalTrajFromOpt(stopMJO, false);
+
+		traj_utils::PolyTraj poly_msg;
+		fillpolyTrajMsg(poly_msg);
+		poly_traj_pub_.publish(poly_msg);
 	}
 }

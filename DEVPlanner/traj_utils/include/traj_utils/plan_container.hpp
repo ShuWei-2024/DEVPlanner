@@ -4,14 +4,12 @@
 #include <Eigen/Eigen>
 #include <vector>
 #include <ros/ros.h>
+#include <memory>
 
 #include <optimizer/poly_traj_utils.hpp>
 
-using std::vector;
-
-namespace ego_planner
+namespace DEVPlanner
 {
-
 typedef std::vector<std::vector<std::pair<double, Eigen::Vector3d>>> PtsChk_t;
 
 struct GlobalTrajData
@@ -43,45 +41,20 @@ struct LocalTrajData
 	double des_clearance;
 };
 
-typedef std::vector<LocalTrajData> SwarmTrajData;
-
 class TrajContainer
 {
 public:	
 	GlobalTrajData global_traj;
 	LocalTrajData local_traj;
-	SwarmTrajData swarm_traj;
+
+	typedef std::shared_ptr<TrajContainer> Ptr;
 
 	TrajContainer()
 	{
 		local_traj.traj_id = 0;
 	}
 	~TrajContainer() {}
-
-	void setGlobalTraj(const poly_traj::Trajectory &trajectory, const double &world_time)
-	{
-		global_traj.traj = trajectory;
-		global_traj.duration = trajectory.getTotalDuration();
-		global_traj.global_start_time = world_time;
-		global_traj.glb_t_of_lc_tgt = world_time;
-		global_traj.last_glb_t_of_lc_tgt = -1.0;
-
-		local_traj.drone_id = -1;
-		local_traj.duration = 0.0;
-		local_traj.traj_id = 0;
-	}
-
-	void setLocalTraj(const poly_traj::Trajectory &trajectory, const PtsChk_t &pts_to_chk, const double &world_time, const int drone_id = -1)
-	{
-		local_traj.drone_id = drone_id;
-		local_traj.traj_id++;
-		local_traj.duration = trajectory.getTotalDuration();
-		local_traj.start_pos = trajectory.getJuncPos(0);
-		local_traj.start_time = world_time;
-		local_traj.traj = trajectory;
-		local_traj.pts_chk = pts_to_chk;
-	}
 };
-} // namespace ego_planner
 
+}
 #endif

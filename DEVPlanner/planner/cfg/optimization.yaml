@@ -1,11 +1,10 @@
 constraint_points_perPiece: 15
-weight_obstacle: 10000.0
-weight_sqrvariance: 10000.0
-weight_time: 10.0
+weight_obstacle: 5000.0
+weight_time: 5.0
 obstacle_clearance: 0.5
 
-weight_pos : 1.0e+4
+weight_pos : 1
 weight_vel : 1.0e+4
 weight_omg : 1.0e+4
 weight_theta : 1.0e+4
-weight_thrust : 1.0e+5
+weight_thrust : 1.0e+4

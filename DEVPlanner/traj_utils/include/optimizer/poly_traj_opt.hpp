@@ -85,7 +85,7 @@ namespace DEVPlanner
                                                 const poly_traj::MinJerkOpt &pt_data,
                                                 const bool flag_first_init /*= true*/);
         bool roughlyCheckConstraintPoints(void);
-        bool computePointsToCheck(poly_traj::Trajectory &traj, int id_end, ego_planner::PtsChk_t &pts_check);
+        bool computePointsToCheck(poly_traj::Trajectory &traj, int id_end, PtsChk_t &pts_check);
         bool optimizeTrajectory(const Eigen::MatrixXd &iniState, const Eigen::MatrixXd &finState,
                                 const Eigen::MatrixXd &initInnerPts, const Eigen::VectorXd &initT,
                                 double &final_cost);

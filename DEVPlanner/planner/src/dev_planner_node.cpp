@@ -7,7 +7,7 @@ int main(int argc, char* argv[])
     ros::init(argc, argv, "dynamic_environment_planner_node");
     ros::NodeHandle nh;
 
-    DEVPlanner::plannerManager g_planner(nh);
+    DEVPlanner::PlannerManager g_planner(nh);
 
     ros::spin();
 

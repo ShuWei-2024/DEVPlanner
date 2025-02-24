@@ -9,10 +9,81 @@
 #include <optimizer/poly_traj_opt.hpp>
 #include <dev_common/config.h>
 #include <Eigen/Dense>
+#include <traj_utils/PolyTraj.h>
+#include <std_msgs/Empty.h>
 
 namespace DEVPlanner
 {
-    class plannerManager
+    class LocalPlanner
+    {
+    protected:
+        Config& config_;
+        TrajContainer& traj_;
+
+    public:
+        LocalPlanner(Config& conf, TrajContainer& traj);
+        virtual ~LocalPlanner() = 0;
+        
+        typedef std::shared_ptr<LocalPlanner> Ptr;
+
+        void reset();
+
+        void setLocalTraj(const poly_traj::Trajectory &trajectory, const PtsChk_t &pts_to_chk, const double &world_time, const int drone_id = -1);
+
+        virtual void getNextLocalTarget(const double planning_horizen,
+                                        const Eigen::Vector3d &start_pt,
+                                        const Eigen::Vector3d &global_end_pt,
+                                        Eigen::Vector3d &local_target_pos,
+                                        Eigen::Vector3d &local_target_vel,
+                                        bool &touch_goal) = 0;
+    };
+
+    class GlobalPlanner
+    {
+    protected:
+        LocalPlanner::Ptr local_planner_;
+        Config& config_;
+        TrajContainer& traj_;
+
+    public:
+        GlobalPlanner(Config& conf, TrajContainer& traj, const LocalPlanner::Ptr& local_planner);
+        virtual ~GlobalPlanner() = 0;
+
+        typedef std::shared_ptr<GlobalPlanner> Ptr;
+
+        void setGlobalTraj(const poly_traj::Trajectory &trajectory, const double &world_time);
+
+        virtual bool planGlobalTraj(const Eigen::Vector3d &start_pos, const Eigen::Vector3d &start_vel,
+                                    const Eigen::Vector3d &start_acc, const std::vector<Eigen::Vector3d> &waypoints,
+                                    const Eigen::Vector3d &end_vel, const Eigen::Vector3d &end_acc) = 0;
+    };
+
+    class MinJerkGlobalPlanner : public GlobalPlanner
+    {
+    public:
+        MinJerkGlobalPlanner(Config& conf, TrajContainer& traj, const LocalPlanner::Ptr& local_planner);
+        ~MinJerkGlobalPlanner() override {};
+        
+        bool planGlobalTraj(const Eigen::Vector3d &start_pos, const Eigen::Vector3d &start_vel,
+                            const Eigen::Vector3d &start_acc, const std::vector<Eigen::Vector3d> &waypoints,
+                            const Eigen::Vector3d &end_vel, const Eigen::Vector3d &end_acc) override;
+    };
+
+    class HorizenSearchLocalPlanner : public LocalPlanner
+    {
+    public:
+        HorizenSearchLocalPlanner(Config& conf, TrajContainer& traj);
+        ~HorizenSearchLocalPlanner() override {};
+        
+        void getNextLocalTarget(const double planning_horizen,
+                                const Eigen::Vector3d &start_pt,
+                                const Eigen::Vector3d &global_end_pt,
+                                Eigen::Vector3d &local_target_pos,
+                                Eigen::Vector3d &local_target_vel,
+                                bool &touch_goal) override;
+    };
+
+    class PlannerManager
     {
     public:
         enum FSM_EXEC_STATE
@@ -22,13 +93,12 @@ namespace DEVPlanner
             GEN_NEW_TRAJ,
             REPLAN_TRAJ,
             EXEC_TRAJ,
-            EMERGENCY_STOP,
-            SEQUENTIAL_START
+            EMERGENCY_STOP
         };
 
-        plannerManager(const ros::NodeHandle& nh);
+        PlannerManager(const ros::NodeHandle& nh);
 
-        void initSub();
+        void initPubSub();
 
         void freeMapCB(const ros::TimerEvent&); // using fake detector
         void execFSMCB(const ros::TimerEvent&);
@@ -41,15 +111,9 @@ namespace DEVPlanner
         void changeFSMExecState(FSM_EXEC_STATE new_state, string pos_call);
 
         bool planNextWaypoint(const Eigen::Vector3d next_wp);
-        bool planGlobalTrajWaypoints(
-            const Eigen::Vector3d &start_pos, const Eigen::Vector3d &start_vel,
-            const Eigen::Vector3d &start_acc, const std::vector<Eigen::Vector3d> &waypoints,
-            const Eigen::Vector3d &end_vel, const Eigen::Vector3d &end_acc);
-        bool planFromGlobalTraj(const int trial_times);
+        bool planFromCurrentPos(const int trial_times);
+        bool planFromLocalTraj(const int trial_times=1);
         bool callReboundReplan(bool flag_use_poly_init, bool flag_randomPolyTraj);
-        void getLocalTarget(const double planning_horizen, const Eigen::Vector3d &start_pt,
-                            const Eigen::Vector3d &global_end_pt,Eigen::Vector3d &local_target_pos,
-                            Eigen::Vector3d &local_target_vel,bool &touch_goal);
         bool reboundReplan(const Eigen::Vector3d &start_pt, const Eigen::Vector3d &start_vel,
                            const Eigen::Vector3d &start_acc, const Eigen::Vector3d &local_target_pt,
                            const Eigen::Vector3d &local_target_vel, const bool flag_polyInit,
@@ -59,17 +123,25 @@ namespace DEVPlanner
                               const Eigen::Vector3d &local_target_vel, const bool flag_polyInit,
                               const bool flag_randomPolyTraj, const double &ts,
                               poly_traj::MinJerkOpt &initMJO);
+        bool mondifyInCollisionFinalGoal();
         bool setLocalTrajFromOpt(const poly_traj::MinJerkOpt &opt, const bool touch_goal);
+        void fillpolyTrajMsg(traj_utils::PolyTraj &poly_msg);
+        void emergencyStop(Eigen::Vector3d stop_pos);
 
     private:
         std::shared_ptr<mapManager::dynamicMap> map_;
 		std::shared_ptr<onboardDetector::fakeDetector> detector_;
         ego_planner::PlanningVisualization::Ptr visualization_;
         PolyTrajOptimizer::Ptr ploy_traj_opt_;
+        LocalPlanner::Ptr local_planner_;
+        GlobalPlanner::Ptr global_planner_;
 
         ros::NodeHandle nh_;
         ros::Subscriber odomSub_;
         ros::Subscriber goalSub_;
+
+        ros::Publisher poly_traj_pub_;
+        ros::Publisher heartbeat_pub_;
 
         ros::Timer freeMapTimer_;
         ros::Timer exec_timer_;
@@ -77,24 +149,23 @@ namespace DEVPlanner
 
         nav_msgs::Odometry odom_;
         geometry_msgs::PoseStamped goal_;
-        Eigen::Vector3d currPos_;
-        Eigen::Vector3d currVel_;
+        Eigen::Vector3d curr_pos_;
+        Eigen::Vector3d curr_vel_;
 
         Eigen::Vector3d start_pt_, start_vel_, start_acc_;
         Eigen::Vector3d final_goal_;                         // goal state
         Eigen::Vector3d local_target_pt_, local_target_vel_; // local target state
+        
+        FSM_EXEC_STATE exec_state_;
         bool have_target_, have_new_target_, touch_goal_;
-
-        ego_planner::TrajContainer traj_;
-
-        bool odomReceived_ = false;
-        bool targetReceived_ = false;
+        bool odom_received_ = false;
+        bool target_received_ = false;
+        bool flag_escape_emergency_ = true;
 
         int continous_failures_count_ = 0;
 
         Config config_;
-
-        FSM_EXEC_STATE exec_state_;
+        TrajContainer traj_;
     };
 }
 
