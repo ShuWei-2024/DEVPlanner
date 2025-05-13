@@ -26,5 +26,5 @@ include_directories(
   ${EIGEN3_INCLUDE_DIR}
 )
 
-add_executable(traj_tracker src/traj_tracker.cpp)
+add_executable(traj_tracker src/traj_tracker.cpp src/traj_tracker_node.cpp)
 target_link_libraries(traj_tracker ${catkin_LIBRARIES})

@@ -3,13 +3,13 @@ target_topic: /move_base_simple/goal
 odom_topic: /mavros/local_position/odom
 poly_traj_topic: /ploy_traj_cmd
 min_thrust: 2.0
-max_thrust: 12.0
-max_vel: 1
-max_acc: 0.8
+max_thrust: 13.6
+max_vel: 2
+max_acc: 1.5
 max_omg: 2
 max_tilt_angle: 1.05
 planning_horizen: 6
-polyTraj_piece_length: 1.5
+polyTraj_piece_length: 2
 emergency_thresh_time: 1
 replan_thresh: 1.0
 # physicalParams

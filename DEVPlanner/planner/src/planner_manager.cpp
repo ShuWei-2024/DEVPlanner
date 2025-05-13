@@ -15,6 +15,10 @@ namespace DEVPlanner
 			// free map callback
 			freeMapTimer_ = nh_.createTimer(ros::Duration(0.01), &PlannerManager::freeMapCB, this);
 		}
+		else
+		{
+			this->map_.reset(new mapManager::dynamicMap (this->nh_));
+		}
 
 		visualization_.reset(new ego_planner::PlanningVisualization(nh_));
 
@@ -86,6 +90,24 @@ namespace DEVPlanner
 					cout << "wait for goal or trigger." << endl;
 				fsm_num = 0;
 			}
+		#endif
+
+		#if 0
+			static int fsm_num = 0, num = 0;
+			fsm_num++;
+			std::vector<Eigen::Vector3d> obstaclesPos, obstaclesVel, obstaclesSize;
+			if (!config_.use_fake_detector)
+			{
+				map_->getDynamicObstacles(obstaclesPos, obstaclesVel, obstaclesSize);
+			}
+
+			num += obstaclesPos.size();
+
+			if (fsm_num == 100)
+			{
+				fsm_num = 0;
+				cout << "dynamic_obj_num: " << num << endl;
+			}			
 		#endif
 
 		switch (exec_state_)
