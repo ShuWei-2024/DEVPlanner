@@ -8,7 +8,7 @@
 #include <optimizer/poly_traj_utils.hpp>
 #include <std_msgs/Empty.h>
 #include <visualization_msgs/Marker.h>
-
+#include <string>
 
 namespace DEVPlanner
 {
@@ -65,6 +65,7 @@ namespace DEVPlanner
         bool flip_yaw_at_end_, turn_yaw_to_center_at_end_;
         double yaw_dot_max_per_sec_;
         double yaw_dot_dot_max_per_sec_;
+        std::string position_cmd_topic_;
 
         ros::NodeHandle nh_;
     };

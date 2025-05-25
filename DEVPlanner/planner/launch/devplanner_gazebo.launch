@@ -1,0 +1,17 @@
+<launch>
+    <include file="$(find uav_simulator)/launch/px4_start.launch" >
+    </include>
+	
+	<rosparam file="$(find planner)/cfg/gazebo/fake_detector_param.yaml" />
+	<rosparam file="$(find planner)/cfg/gazebo/planner_manager.yaml" ns="/planner_manager"/>
+	<rosparam file="$(find planner)/cfg/gazebo/optimization.yaml" ns="/optimization"/>
+	<rosparam file="$(find planner)/cfg/gazebo/mapping_param.yaml" ns="/dynamic_map" />
+	<rosparam file="$(find planner)/cfg/gazebo/dynamic_detector_param.yaml" ns="/onboard_detector" />
+	<rosparam file="$(find planner)/cfg/gazebo/traj_tracker_param.yaml" ns="/traj_tracker" />
+
+	<node pkg="planner" type="dev_planner_node" name="dev_planner_node" output="screen" />
+
+	<node pkg="traj_tracker" type="traj_tracker" name="traj_tracker_node" output="screen" />
+    
+    <node name="rviz" pkg="rviz" type="rviz" args="-d $(find planner)/rviz/dynamic_navigation.rviz" required="true"/>
+</launch>

@@ -1,0 +1,6 @@
+time_forward: 0.3
+flip_yaw_at_end: false
+turn_yaw_to_center_at_end: false
+yaw_dot_max_per_sec: 3.14  # PI/2
+yaw_dot_dot_max_per_sec: 9.4377 # 3*PI
+position_cmd_topic: "/drone1/cmd/position"

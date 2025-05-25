@@ -8,19 +8,20 @@ namespace DEVPlanner
     : nh_(nh),
      heartbeat_time_(0)
     {
-        pos_cmd_pub_ = nh_.advertise<quadrotor_msgs::PositionCommand>("/position_cmd", 50);
-        poly_traj_sub_ = nh_.subscribe("/ploy_traj_cmd", 10, &TrajTracker::poly_traj_callback, this);
-        heartbeat_sub_ = nh_.subscribe("/heartbeat", 10, &TrajTracker::heartbeat_callback, this);
-        cmd_timer_ = nh_.createTimer(ros::Duration(0.01), &TrajTracker::cmd_callback, this);
-
-        last_yaw_ = 0.0;
-        last_yawdot_ = 0.0;
-
         getParam("/traj_tracker/time_forward", time_forward_, 1.0);
         getParam("/traj_tracker/flip_yaw_at_end", flip_yaw_at_end_, false);
         getParam("/traj_tracker/turn_yaw_to_center_at_end", turn_yaw_to_center_at_end_, false);
         getParam("/traj_tracker/yaw_dot_max_per_sec", yaw_dot_max_per_sec_, M_PI/2);
         getParam("/traj_tracker/yaw_dot_dot_max_per_sec", yaw_dot_dot_max_per_sec_, 3 * M_PI);
+        getParam("/traj_tracker/position_cmd_topic", position_cmd_topic_, std::string("/position_cmd"));
+
+        poly_traj_sub_ = nh_.subscribe("/ploy_traj_cmd", 10, &TrajTracker::poly_traj_callback, this);
+        heartbeat_sub_ = nh_.subscribe("/heartbeat", 10, &TrajTracker::heartbeat_callback, this);
+        cmd_timer_ = nh_.createTimer(ros::Duration(0.01), &TrajTracker::cmd_callback, this);
+        pos_cmd_pub_ = nh_.advertise<quadrotor_msgs::PositionCommand>(position_cmd_topic_, 50);
+
+        last_yaw_ = 0.0;
+        last_yawdot_ = 0.0;
 
         ROS_INFO("[Traj tracker]: ready.");
     }
