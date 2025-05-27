@@ -1,8 +1,9 @@
 #include <planner/planner_manager.h>
+#include <mockamap/reqMap.h>
 
 namespace DEVPlanner
 {
-    PlannerManager::PlannerManager(const ros::NodeHandle& nh) 
+    PlannerManager::PlannerManager(ros::NodeHandle& nh) 
 	: nh_(nh),
 	 config_(nh)
     {
@@ -35,7 +36,10 @@ namespace DEVPlanner
 
     	exec_timer_ = nh.createTimer(ros::Duration(0.01), &PlannerManager::execFSMCB, this);
    		safety_timer_ = nh.createTimer(ros::Duration(0.05), &PlannerManager::checkCollisionCB, this);
-    }
+    
+		map_client = nh.serviceClient<mockamap::reqMap>("reqMap");
+		map_req_timer_ = nh.createTimer(ros::Duration(5), &PlannerManager::reqMapCB, this);
+	}
 
 	void PlannerManager::initPubSub()
 	{
@@ -69,6 +73,29 @@ namespace DEVPlanner
 		
         map_->updateFreeRegions(freeRegions);
 		map_->freeRegions(freeRegions);
+	}
+
+	void PlannerManager::reqMapCB(const ros::TimerEvent&)
+	{
+		mockamap::reqMap req;
+		req.request.type = -1;
+
+		if(map_client.call(req))
+		{
+			exec_timer_.stop();
+			safety_timer_.stop();
+
+			this->map_.reset();
+			ploy_traj_opt_->delete_map();
+
+			this->map_.reset(new mapManager::dynamicMap (this->nh_));
+			ploy_traj_opt_->setEnvironment(map_);
+			
+			cout << "load new map" << endl;
+
+			exec_timer_.start();
+			safety_timer_.start();
+		}
 	}
 
 	void PlannerManager::execFSMCB(const ros::TimerEvent&)

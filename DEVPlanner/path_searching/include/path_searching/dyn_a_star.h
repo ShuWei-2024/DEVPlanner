@@ -89,6 +89,8 @@ public:
 
 	void initGridMap(const mapManager::dynamicMap::Ptr& occ_map, const Eigen::Vector3i pool_size);
 
+	void delete_map();
+
 	ASTAR_RET AstarSearch(const double step_size, Eigen::Vector3d start_pt, Eigen::Vector3d end_pt);
 
 	std::vector<Eigen::Vector3d> getPath();

@@ -25,6 +25,7 @@
 #include <map_manager/CheckPosCollision.h>
 #include <map_manager/RayCast.h>
 #include <thread>
+#include <atomic>
 
 using std::cout; using std::endl;
 namespace mapManager{
@@ -148,15 +149,18 @@ namespace mapManager{
 
 	public:
 		std::thread visWorker_;
+		std::atomic<bool> visWorkerStop;
+		volatile bool running;
 
 		occMap(); // empty constructor
 		occMap(const ros::NodeHandle& nh);
-		virtual ~occMap() = default;
+		virtual ~occMap();
 		void initMap(const ros::NodeHandle& nh);
 		void initParam();
 		void initPrebuiltMap();
 		void registerCallback();
 		void registerPub();
+		void clearBeforeDelete();
 
 		// service
 		bool checkCollision(map_manager::CheckPosCollision::Request& req, map_manager::CheckPosCollision::Response& res);		

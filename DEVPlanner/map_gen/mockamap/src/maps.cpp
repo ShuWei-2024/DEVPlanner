@@ -4,7 +4,7 @@
 #include <iostream>
 #include <random>
 #include <vector>
-
+#include <time.h>
 #include <Eigen/Core>
 
 #include "perlinnoise.hpp"
@@ -15,7 +15,7 @@ void
 Maps::randomMapGenerate()
 {
 
-  std::default_random_engine eng(info.seed);
+  static std::default_random_engine eng(info.seed);
 
   double _resolution = 1 / info.scale;
 
@@ -23,7 +23,7 @@ Maps::randomMapGenerate()
   double _x_h = info.sizeX / (2 * info.scale);
   double _y_l = -info.sizeY / (2 * info.scale);
   double _y_h = info.sizeY / (2 * info.scale);
-  double _h_l = 0;
+  double _h_l = 0.2;
   double _h_h = info.sizeZ / info.scale;
 
   double _w_l, _w_h;
@@ -31,6 +31,8 @@ Maps::randomMapGenerate()
 
   info.nh_private->param("width_min", _w_l, 0.6);
   info.nh_private->param("width_max", _w_h, 1.5);
+  info.nh_private->param("height_min", _h_l, 0.6);
+  info.nh_private->param("height_max", _h_h, 1.5);
   info.nh_private->param("obstacle_number", _ObsNum, 10);
 
   std::uniform_real_distribution<double> rand_x;
@@ -699,9 +701,13 @@ Maps::generate(int type)
   {
     default:
     case 1:
+      srand((unsigned)time(NULL));
+      info.seed = rand();
       perlin3D();
       break;
     case 2:
+      srand((unsigned)time(NULL));
+      info.seed = rand();
       randomMapGenerate();
       break;
     case 3:
@@ -709,7 +715,7 @@ Maps::generate(int type)
       maze2D();
       break;
     case 4: // generating 3d maze
-      std::srand(info.seed);
+      std::srand((unsigned)time(NULL));
       Maze3DGen();
       break;
   }

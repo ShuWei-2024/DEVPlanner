@@ -1,7 +1,6 @@
 #!/bin/bash
 PROJ_DIR=$(cd $(dirname ${BASH_SOURCE[0]}); cd ..; pwd)
 conda activate uav
-source /opt/ros/noetic/setup.bash
 source $PROJ_DIR/devel/setup.bash
 source $PROJ_DIR/src/DEVPlanner/uav_simulator/gazeboSetup.bash
 

@@ -11,6 +11,11 @@ AStar::~AStar()
                 delete GridNodeMap_[i][j][k];
 }
 
+void AStar::delete_map()
+{
+    map_.reset();
+}
+
 void AStar::initGridMap(const mapManager::dynamicMap::Ptr& occ_map, const Eigen::Vector3i pool_size)
 {
     POOL_SIZE_ = pool_size;

@@ -21,6 +21,12 @@ namespace DEVPlanner
                       config_.vert_drag, config_.paras_drag, config_.speed_eps);
     }
 
+    void PolyTrajOptimizer::delete_map()
+    {
+        map_.reset();
+        a_star_->delete_map();
+    }
+
     /* check collision and set {p,v} pairs to constrain points */
     PolyTrajOptimizer::CHK_RET PolyTrajOptimizer::finelyCheckAndSetConstraintPoints(std::vector<std::pair<int, int>> &segments,
                                                                                     const poly_traj::MinJerkOpt &pt_data,

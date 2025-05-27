@@ -11,8 +11,8 @@ find_package(catkin REQUIRED COMPONENTS
   rospy
   std_msgs
   traj_utils
-  message_generation
   dev_common
+  mockamap
 )
 
 find_package(Eigen3 REQUIRED)

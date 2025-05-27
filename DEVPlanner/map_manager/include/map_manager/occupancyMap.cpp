@@ -9,15 +9,23 @@ namespace mapManager{
 	occMap::occMap(){
 		this->ns_ = "occupancy_map";
 		this->hint_ = "[OccMap]";
+		this->running = true;
+		this->visWorkerStop = false;
 	}
 
 	occMap::occMap(const ros::NodeHandle& nh) : nh_(nh){
 		this->ns_ = "occupancy_map";
 		this->hint_ = "[OccMap]";
+		this->running = true;
+		this->visWorkerStop = false;
 		this->initParam();
 		this->initPrebuiltMap();
 		this->registerPub();
 		this->registerCallback();
+	}
+
+	occMap::~occMap(){
+		this->clearBeforeDelete();
 	}
 
 	void occMap::initMap(const ros::NodeHandle& nh){
@@ -537,6 +545,14 @@ namespace mapManager{
 		// publish service
 		this->collisionCheckServer_ = this->nh_.advertiseService(this->ns_ + "/check_pos_collision", &occMap::checkCollision, this);
 		this->raycastServer_ = this->nh_.advertiseService(this->ns_ + "/raycast", &occMap::getRayCast, this);
+	}
+
+	void occMap::clearBeforeDelete(){
+		this->visWorkerStop = true;
+
+		ros::Rate loop_rate(10);
+		while(this->running)
+			loop_rate.sleep();
 	}
 
 	bool occMap::checkCollision(map_manager::CheckPosCollision::Request& req, map_manager::CheckPosCollision::Response& res){
@@ -1101,7 +1117,7 @@ namespace mapManager{
 	
 	void occMap::startVisualization(){
 		ros::Rate r (10);
-		while (ros::ok()){
+		while (ros::ok() && !this->visWorkerStop){
 			// pcl::PointCloud<pcl::PointXYZ> mapCloud, inflatedMapCloud, exploredMapCloud, depthCloud;
 			// this->getMapVisData(mapCloud, inflatedMapCloud, exploredMapCloud, depthCloud);
 			// sensor_msgs::PointCloud2 mapCloudMsg,inflatedMapCloudMsg, exploredMapCloudMsg, depthCloudMsg;
@@ -1120,6 +1136,7 @@ namespace mapManager{
 			this->publish2DOccupancyGrid();
 			r.sleep();	
 		}
+		this->running = false;
 	}
 
 	void occMap::getMapVisData(pcl::PointCloud<pcl::PointXYZ>& mapCloud, pcl::PointCloud<pcl::PointXYZ>& inflatedMapCloud, pcl::PointCloud<pcl::PointXYZ>& exploredMapCloud, pcl::PointCloud<pcl::PointXYZ>& depthCloud){

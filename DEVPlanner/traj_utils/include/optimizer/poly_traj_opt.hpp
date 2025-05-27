@@ -77,6 +77,7 @@ namespace DEVPlanner
 
         void setEnvironment(const mapManager::dynamicMap::Ptr& map);
         void setIfTouchGoal(const bool touch_goal) { touch_goal_ = touch_goal; }
+        void delete_map();
 
         inline const poly_traj::MinJerkOpt &getMinJerkOpt(void) { return jerkOpt_; }
 

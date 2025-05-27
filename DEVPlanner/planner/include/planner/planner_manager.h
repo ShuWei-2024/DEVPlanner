@@ -96,13 +96,14 @@ namespace DEVPlanner
             EMERGENCY_STOP
         };
 
-        PlannerManager(const ros::NodeHandle& nh);
+        PlannerManager(ros::NodeHandle& nh);
 
         void initPubSub();
 
         void freeMapCB(const ros::TimerEvent&); // using fake detector
         void execFSMCB(const ros::TimerEvent&);
         void checkCollisionCB(const ros::TimerEvent&);
+        void reqMapCB(const ros::TimerEvent&);
 
         void goalCB(const geometry_msgs::PoseStamped::ConstPtr& msg);
         void odomCB(const nav_msgs::Odometry::ConstPtr& odom);
@@ -139,6 +140,7 @@ namespace DEVPlanner
         ros::NodeHandle nh_;
         ros::Subscriber odomSub_;
         ros::Subscriber goalSub_;
+        ros::ServiceClient map_client;
 
         ros::Publisher poly_traj_pub_;
         ros::Publisher heartbeat_pub_;
@@ -146,6 +148,7 @@ namespace DEVPlanner
         ros::Timer freeMapTimer_;
         ros::Timer exec_timer_;
         ros::Timer safety_timer_;
+        ros::Timer map_req_timer_;
 
         nav_msgs::Odometry odom_;
         geometry_msgs::PoseStamped goal_;
