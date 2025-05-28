@@ -428,6 +428,9 @@ namespace mapManager{
 			const int  maxIndex = this->mapVoxelMax_(0) * this->mapVoxelMax_(1) * this->mapVoxelMax_(2);
 			for (const auto& point: *cloud)
 			{
+				if(!this->isInMap(Eigen::Vector3d(point.x, point.y, point.z)))
+					continue;
+
 				address = this->posToAddress(point.x, point.y, point.z);
 				pointPos(0) = point.x; pointPos(1) = point.y; pointPos(2) = point.z;
 				this->posToIndex(pointPos, pointIndex);
@@ -465,7 +468,7 @@ namespace mapManager{
 							inflateIndex(1) = pointIndex(1) + iy;
 							inflateIndex(2) = pointIndex(2) + iz;
 							inflateAddress = this->indexToAddress(inflateIndex);
-							if ((inflateAddress < 0) or (inflateAddress > maxIndex)){
+							if ((inflateAddress < 0) or (inflateAddress >= maxIndex)){
 								continue; // those points are not in the reserved map
 							} 
 							this->occupancyInflated_[inflateAddress] = true;

@@ -480,9 +480,9 @@ namespace mapManager{
 	}
 
 	inline bool occMap::isInMap(const Eigen::Vector3d& pos){
-		if ((pos(0) >= this->mapSizeMin_(0)) and (pos(0) <= this->mapSizeMax_(0)) and 
-			(pos(1) >= this->mapSizeMin_(1)) and (pos(1) <= this->mapSizeMax_(1)) and 
-			(pos(2) >= this->mapSizeMin_(2)) and (pos(2) <= this->mapSizeMax_(2))){
+		if ((pos(0) >= this->mapSizeMin_(0)) and (pos(0) < this->mapSizeMax_(0)) and 
+			(pos(1) >= this->mapSizeMin_(1)) and (pos(1) < this->mapSizeMax_(1)) and 
+			(pos(2) >= this->mapSizeMin_(2)) and (pos(2) < this->mapSizeMax_(2))){
 			return true;
 		}
 		else{
