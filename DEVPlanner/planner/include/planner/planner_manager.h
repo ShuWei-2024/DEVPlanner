@@ -11,6 +11,10 @@
 #include <Eigen/Dense>
 #include <traj_utils/PolyTraj.h>
 #include <std_msgs/Empty.h>
+#include <random>
+#include <ctime>
+#include <thread>
+#include <atomic>
 
 namespace DEVPlanner
 {
@@ -97,6 +101,7 @@ namespace DEVPlanner
         };
 
         PlannerManager(ros::NodeHandle& nh);
+        virtual ~PlannerManager();
 
         void initPubSub();
 
@@ -104,9 +109,10 @@ namespace DEVPlanner
         void execFSMCB(const ros::TimerEvent&);
         void checkCollisionCB(const ros::TimerEvent&);
         void reqMapCB(const ros::TimerEvent&);
-
         void goalCB(const geometry_msgs::PoseStamped::ConstPtr& msg);
         void odomCB(const nav_msgs::Odometry::ConstPtr& odom);
+
+        void dataCollection();
 
         void printFSMExecState();
         void changeFSMExecState(FSM_EXEC_STATE new_state, string pos_call);
@@ -114,6 +120,9 @@ namespace DEVPlanner
         bool planNextWaypoint(const Eigen::Vector3d next_wp);
         bool planFromCurrentPos(const int trial_times);
         bool planFromLocalTraj(const int trial_times=1);
+        void planFromGivenPoints(Eigen::Vector3d& startp, Eigen::Vector3d& startv,
+                                 Eigen::Vector3d& starta, Eigen::Vector3d& endp,
+                                 Eigen::Vector3d& endv, bool target_goal=true);
         bool callReboundReplan(bool flag_use_poly_init, bool flag_randomPolyTraj);
         bool reboundReplan(const Eigen::Vector3d &start_pt, const Eigen::Vector3d &start_vel,
                            const Eigen::Vector3d &start_acc, const Eigen::Vector3d &local_target_pt,
@@ -128,6 +137,7 @@ namespace DEVPlanner
         bool setLocalTrajFromOpt(const poly_traj::MinJerkOpt &opt, const bool touch_goal);
         void fillpolyTrajMsg(traj_utils::PolyTraj &poly_msg);
         void emergencyStop(Eigen::Vector3d stop_pos);
+        bool reqMap(int type=-1);
 
     private:
         std::shared_ptr<mapManager::dynamicMap> map_;
@@ -140,7 +150,7 @@ namespace DEVPlanner
         ros::NodeHandle nh_;
         ros::Subscriber odomSub_;
         ros::Subscriber goalSub_;
-        ros::ServiceClient map_client;
+        ros::ServiceClient map_client_;
 
         ros::Publisher poly_traj_pub_;
         ros::Publisher heartbeat_pub_;
@@ -169,6 +179,18 @@ namespace DEVPlanner
 
         Config config_;
         TrajContainer traj_;
+
+        std::thread data_collection_worker_;
+        std::atomic<bool> all_thread_stop_;
+
+        bool genPointPairInRange(const Eigen::Vector3d& min_range,
+                                 const Eigen::Vector3d& max_range,
+                                 double min_dist,
+                                 double max_dist,
+                                 std::mt19937& gen,
+                                 Eigen::Vector3d& point1,
+                                 Eigen::Vector3d& point2,
+                                 int max_tries = 1000);
     };
 }
 

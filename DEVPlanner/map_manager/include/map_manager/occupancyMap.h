@@ -150,7 +150,6 @@ namespace mapManager{
 	public:
 		std::thread visWorker_;
 		std::atomic<bool> visWorkerStop;
-		volatile bool running;
 
 		occMap(); // empty constructor
 		occMap(const ros::NodeHandle& nh);

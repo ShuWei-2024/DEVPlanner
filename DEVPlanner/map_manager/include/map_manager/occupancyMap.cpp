@@ -9,14 +9,12 @@ namespace mapManager{
 	occMap::occMap(){
 		this->ns_ = "occupancy_map";
 		this->hint_ = "[OccMap]";
-		this->running = true;
 		this->visWorkerStop = false;
 	}
 
 	occMap::occMap(const ros::NodeHandle& nh) : nh_(nh){
 		this->ns_ = "occupancy_map";
 		this->hint_ = "[OccMap]";
-		this->running = true;
 		this->visWorkerStop = false;
 		this->initParam();
 		this->initPrebuiltMap();
@@ -532,7 +530,6 @@ namespace mapManager{
 		// visualization callback
 		this->visTimer_ = this->nh_.createTimer(ros::Duration(0.1), &occMap::visCB, this);
 		this->visWorker_ = std::thread(&occMap::startVisualization, this);
-		this->visWorker_.detach();
 		// this->projPointsVisTimer_ = this->nh_.createTimer(ros::Duration(0.1), &occMap::projPointsVisCB, this);
 		// this->mapVisTimer_ = this->nh_.createTimer(ros::Duration(0.15), &occMap::mapVisCB, this);
 		// this->inflatedMapVisTimer_ = this->nh_.createTimer(ros::Duration(0.15), &occMap::inflatedMapVisCB, this);
@@ -551,11 +548,19 @@ namespace mapManager{
 	}
 
 	void occMap::clearBeforeDelete(){
-		this->visWorkerStop = true;
+		this->visWorkerStop.store(true);
+		this->visWorker_.join();
 
-		ros::Rate loop_rate(10);
-		while(this->running)
-			loop_rate.sleep();
+		this->occTimer_.stop();
+		this->inflateTimer_.stop();
+		this->projPointsVisTimer_.stop();
+		this->visTimer_.stop();
+		this->mapVisTimer_.stop();
+		this->inflatedMapVisTimer_.stop();
+		this->map2DVisTimer_.stop();
+
+		ros::Duration s(0.1);
+		s.sleep();
 	}
 
 	bool occMap::checkCollision(map_manager::CheckPosCollision::Request& req, map_manager::CheckPosCollision::Response& res){
@@ -1120,7 +1125,7 @@ namespace mapManager{
 	
 	void occMap::startVisualization(){
 		ros::Rate r (10);
-		while (ros::ok() && !this->visWorkerStop){
+		while (ros::ok() && !this->visWorkerStop.load()){
 			// pcl::PointCloud<pcl::PointXYZ> mapCloud, inflatedMapCloud, exploredMapCloud, depthCloud;
 			// this->getMapVisData(mapCloud, inflatedMapCloud, exploredMapCloud, depthCloud);
 			// sensor_msgs::PointCloud2 mapCloudMsg,inflatedMapCloudMsg, exploredMapCloudMsg, depthCloudMsg;
@@ -1139,7 +1144,8 @@ namespace mapManager{
 			this->publish2DOccupancyGrid();
 			r.sleep();	
 		}
-		this->running = false;
+
+		cout << "void occMap::startVisualization(){" << endl;
 	}
 
 	void occMap::getMapVisData(pcl::PointCloud<pcl::PointXYZ>& mapCloud, pcl::PointCloud<pcl::PointXYZ>& inflatedMapCloud, pcl::PointCloud<pcl::PointXYZ>& exploredMapCloud, pcl::PointCloud<pcl::PointXYZ>& depthCloud){

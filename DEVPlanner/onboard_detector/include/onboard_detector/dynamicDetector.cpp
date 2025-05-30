@@ -20,11 +20,27 @@ namespace onboardDetector{
         this->registerCallback();
     }
 
+    dynamicDetector::~dynamicDetector()
+    {
+        this->clearBeforeDelete();
+    }
+
     void dynamicDetector::initDetector(const ros::NodeHandle& nh){
         this->nh_ = nh;
         this->initParam();
         this->registerPub();
         this->registerCallback();
+    }
+
+    void dynamicDetector::clearBeforeDelete()
+    {
+        this->detectionTimer_.stop();
+        this->trackingTimer_.stop();
+        this->classificationTimer_.stop();
+        this->visTimer_.stop();
+
+        ros::Duration s(this->dt_);
+        s.sleep();
     }
 
     void dynamicDetector::initParam(){

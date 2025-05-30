@@ -1,4 +1,5 @@
 use_fake_detector: false
+planner_mode: 0   # 0: planner 1: data_collection 2: planner test
 target_topic: /move_base_simple/goal
 odom_topic: /drone1/state/odom
 poly_traj_topic: /ploy_traj_cmd

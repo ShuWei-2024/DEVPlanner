@@ -20,6 +20,10 @@ namespace mapManager{
 		this->initMap(nh, freeMap);
 	}
 
+	dynamicMap::~dynamicMap(){
+		this->freeMapTimer_.stop();
+	}
+
 	void dynamicMap::initMap(const ros::NodeHandle& nh, bool freeMap){
 		this->nh_ = nh;
 		this->initParam();

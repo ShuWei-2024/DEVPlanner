@@ -5,7 +5,8 @@ namespace DEVPlanner
 {
     PlannerManager::PlannerManager(ros::NodeHandle& nh) 
 	: nh_(nh),
-	 config_(nh)
+	 config_(nh),
+	 all_thread_stop_(false)
     {
         if (config_.use_fake_detector)
         {
@@ -34,11 +35,39 @@ namespace DEVPlanner
 		exec_state_ = FSM_EXEC_STATE::INIT;
 		flag_escape_emergency_ = true;
 
-    	exec_timer_ = nh.createTimer(ros::Duration(0.01), &PlannerManager::execFSMCB, this);
-   		safety_timer_ = nh.createTimer(ros::Duration(0.05), &PlannerManager::checkCollisionCB, this);
-    
-		map_client = nh.serviceClient<mockamap::reqMap>("reqMap");
-		map_req_timer_ = nh.createTimer(ros::Duration(5), &PlannerManager::reqMapCB, this);
+		if(config_.planner_mode == Config::PlannerMode::MODE_PLANNER)
+		{
+			exec_timer_ = nh.createTimer(ros::Duration(0.01), &PlannerManager::execFSMCB, this);
+   			safety_timer_ = nh.createTimer(ros::Duration(0.05), &PlannerManager::checkCollisionCB, this);
+		}
+
+		if(config_.planner_mode == Config::PlannerMode::MODE_TEST_PLANNER)
+		{
+			map_client_ = nh.serviceClient<mockamap::reqMap>("reqMap");
+			map_req_timer_ = nh.createTimer(ros::Duration(60), &PlannerManager::reqMapCB, this);
+		}
+
+		if(config_.planner_mode == Config::PlannerMode::MODE_DATA_COLLECTION)
+		{
+			map_client_ = nh.serviceClient<mockamap::reqMap>("reqMap");
+			data_collection_worker_ = std::thread(&PlannerManager::dataCollection, this);
+		}
+	}
+
+	PlannerManager::~PlannerManager()
+	{
+		all_thread_stop_.store(true);
+		
+		if(config_.planner_mode == Config::PlannerMode::MODE_DATA_COLLECTION)
+			data_collection_worker_.join();
+
+		freeMapTimer_.stop();
+        exec_timer_.stop();
+        safety_timer_.stop();
+        map_req_timer_.stop();
+
+		ros::Duration s(0.1);
+		s.sleep();
 	}
 
 	void PlannerManager::initPubSub()
@@ -75,26 +104,127 @@ namespace DEVPlanner
 		map_->freeRegions(freeRegions);
 	}
 
-	void PlannerManager::reqMapCB(const ros::TimerEvent&)
+	bool PlannerManager::reqMap(int type)
 	{
+		bool ret = false;
+
 		mockamap::reqMap req;
-		req.request.type = -1;
+		req.request.type = type;
 
-		if(map_client.call(req))
+		if(map_client_.call(req))
 		{
-			exec_timer_.stop();
-			safety_timer_.stop();
-
 			this->map_.reset();
 			ploy_traj_opt_->delete_map();
 
 			this->map_.reset(new mapManager::dynamicMap (this->nh_));
 			ploy_traj_opt_->setEnvironment(map_);
-			
-			cout << "load new map" << endl;
 
-			exec_timer_.start();
-			safety_timer_.start();
+			ret = true;
+			
+			cout << "[PlannerManager] Load new map" << endl;
+		}
+
+		return ret;
+	}
+
+	void PlannerManager::reqMapCB(const ros::TimerEvent&)
+	{
+		reqMap();
+	}
+
+	void PlannerManager::planFromGivenPoints(Eigen::Vector3d& startp, Eigen::Vector3d& startv,
+											 Eigen::Vector3d& starta, Eigen::Vector3d& endp,
+											 Eigen::Vector3d& endv, bool target_goal)
+	{
+		
+		bool plan_success = reboundReplan(startp, startv, starta,
+										  endp, endv,
+										  true, false, target_goal);
+
+		if (!plan_success)
+		{
+			plan_success = reboundReplan(startp, startv, starta,
+										  endp, endv,
+										  true, true, target_goal);
+			if (!plan_success)
+			{
+				for (int i = 0; i < 20; i++)
+				{
+					plan_success = reboundReplan(startp, startv, starta,
+												 endp, endv,
+												 true, true, target_goal);
+					if (plan_success)
+						break;
+				}
+			}
+		}
+
+		if (plan_success)
+		{
+			traj_utils::PolyTraj poly_msg;
+			
+			fillpolyTrajMsg(poly_msg);
+			poly_traj_pub_.publish(poly_msg);
+		}
+	}
+
+	void PlannerManager::dataCollection()
+	{
+		Eigen::Vector3d min_range;
+    	Eigen::Vector3d max_range;
+		Eigen::Vector3d start;
+		Eigen::Vector3d target;
+		Eigen::Vector3d zero(0, 0, 0);
+
+		int count_pair_points_per_map = 10;
+		int count_pair_points = 0;
+		
+		map_client_.waitForExistence();
+		
+		ros::Duration s_map(1);
+		while(!reqMap())
+		{
+			ROS_WARN("request random map failed!!!");
+			s_map.sleep();
+		}
+
+		map_->getMapRange(min_range, max_range);
+		Eigen::Vector3d margin(1, 1, 0.5);
+		min_range += margin;
+		max_range -= margin;
+
+		double max_dist = (max_range - min_range).norm();
+
+		cout << "min_range:" << min_range << " max_range:" << max_range << endl;
+		cout << "max_dist:" << max_dist << " max_dist*1/6:" << max_dist*1/6 << " max_dist*5/6:" << max_dist*5/6 << endl;
+
+		ros::Rate r_loop(1.5);
+		while (ros::ok() && !all_thread_stop_.load())
+		{
+			if(count_pair_points >= count_pair_points_per_map)
+			{
+				count_pair_points = 0;
+				while(!reqMap())
+				{
+					ROS_WARN("request random map failed!!!");
+					s_map.sleep();
+				}
+			}
+
+			count_pair_points++;
+
+			unsigned int seed = static_cast<unsigned int>(std::time(0));
+			std::mt19937 gen(seed);
+
+			if(!genPointPairInRange(min_range, max_range, max_dist*1/6, max_dist*5/6, gen, start, target))
+			{
+				cout << "fail to get point!!!" << endl;
+				continue;
+			}
+
+			planFromGivenPoints(start, zero, zero, target, zero);
+
+			r_loop.sleep();
 		}
 	}
 
@@ -105,16 +235,16 @@ namespace DEVPlanner
 		std_msgs::Empty heartbeat_msg;
     	heartbeat_pub_.publish(heartbeat_msg);
 		
-		#if 0
+		#if 1
 			static int fsm_num = 0;
 			fsm_num++;
 			if (fsm_num == 100)
 			{
 				printFSMExecState();
 				if (!odom_received_)
-					cout << "no odom." << endl;
+					cout << "no odom" << endl;
 				if (!target_received_)
-					cout << "wait for goal or trigger." << endl;
+					cout << "wait for goal" << endl;
 				fsm_num = 0;
 			}
 		#endif
@@ -323,17 +453,40 @@ namespace DEVPlanner
 
 	void PlannerManager::goalCB(const geometry_msgs::PoseStamped::ConstPtr& msg)
 	{
-		if (msg->pose.position.z < -0.1)
-			return;
-
-		goal_ = *msg;
-
-		ROS_INFO("Received goal: %f, %f, %f", msg->pose.position.x, msg->pose.position.y, 1.0);
-
-		Eigen::Vector3d end_wp(msg->pose.position.x, msg->pose.position.y, 1.0);
-		if (planNextWaypoint(end_wp))
+		if(config_.planner_mode == Config::PlannerMode::MODE_PLANNER)
 		{
-			target_received_ = true;
+			if (msg->pose.position.z < -0.1)
+				return;
+
+			goal_ = *msg;
+
+			ROS_INFO("Received goal: %f, %f, %f", msg->pose.position.x, msg->pose.position.y, 1.0);
+
+			Eigen::Vector3d end_wp(msg->pose.position.x, msg->pose.position.y, 1.0);
+			if (planNextWaypoint(end_wp))
+			{
+				target_received_ = true;
+			}
+		}
+		else if(config_.planner_mode == Config::PlannerMode::MODE_TEST_PLANNER)
+		{
+			static int goal_count = 0;
+			static vector<Eigen::Vector3d> start_and_goal(2);
+
+			goal_count++;
+			start_and_goal[goal_count-1] = Eigen::Vector3d(msg->pose.position.x, msg->pose.position.y, msg->pose.position.z);
+
+			if(goal_count == 2)
+			{
+				goal_count = 0;
+
+				Eigen::Vector3d zero(0, 0, 0);
+				planFromGivenPoints(start_and_goal[0], zero, zero, start_and_goal[1], zero);
+			}
+		}
+		else
+		{
+			ROS_ERROR("Invaild PLanner Mode!!!");
 		}
 	}
 
@@ -843,5 +996,45 @@ namespace DEVPlanner
 		traj_utils::PolyTraj poly_msg;
 		fillpolyTrajMsg(poly_msg);
 		poly_traj_pub_.publish(poly_msg);
+	}
+
+	bool PlannerManager::genPointPairInRange(const Eigen::Vector3d& min_range,
+											 const Eigen::Vector3d& max_range,
+											 double min_dist,
+											 double max_dist,
+											 std::mt19937& gen,
+											 Eigen::Vector3d& point1,
+											 Eigen::Vector3d& point2,
+											 int max_tries)
+	{
+		std::uniform_real_distribution<double> distX(min_range.x(), max_range.x());
+		std::uniform_real_distribution<double> distY(min_range.y(), max_range.y());
+		std::uniform_real_distribution<double> distZ(min_range.z(), max_range.z());
+		std::uniform_real_distribution<double> distLength(min_dist, max_dist);
+		std::uniform_real_distribution<double> distDir(-1.0, 1.0);
+
+		for (int i = 0; i < max_tries; ++i) 
+		{
+			point1 = Eigen::Vector3d(distX(gen), distY(gen), distZ(gen));
+
+			Eigen::Vector3d dir(distDir(gen), distDir(gen), distDir(gen));
+			if (dir.norm() == 0.0) 
+				continue;
+			dir.normalize();
+
+			double d = distLength(gen);
+			point2 = point1 + dir * d;
+
+			if ((point2.array() >= min_range.array()).all() &&
+				(point2.array() <= max_range.array()).all()) 
+			{
+				if(map_->isInflatedOccupied(point1) || map_->isInflatedOccupied(point2))
+					continue;
+
+				return true;
+			}
+		}
+
+		return false;
 	}
 }

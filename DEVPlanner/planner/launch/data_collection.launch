@@ -1,10 +1,10 @@
 <launch>
-	<rosparam file="$(find planner)/cfg/isaac_sim/fake_detector_param.yaml" />
-	<rosparam file="$(find planner)/cfg/isaac_sim/planner_manager.yaml" ns="/planner_manager"/>
-	<rosparam file="$(find planner)/cfg/isaac_sim/optimization.yaml" ns="/optimization"/>
-	<rosparam file="$(find planner)/cfg/isaac_sim/mapping_param.yaml" ns="/dynamic_map" />
-	<rosparam file="$(find planner)/cfg/isaac_sim/dynamic_detector_param.yaml" ns="/onboard_detector" />
-	<rosparam file="$(find planner)/cfg/isaac_sim/traj_tracker_param.yaml" ns="/traj_tracker" />
+	<rosparam file="$(find planner)/cfg/data_collection/fake_detector_param.yaml" />
+	<rosparam file="$(find planner)/cfg/data_collection/planner_manager.yaml" ns="/planner_manager"/>
+	<rosparam file="$(find planner)/cfg/data_collection/optimization.yaml" ns="/optimization"/>
+	<rosparam file="$(find planner)/cfg/data_collection/mapping_param.yaml" ns="/dynamic_map" />
+	<rosparam file="$(find planner)/cfg/data_collection/dynamic_detector_param.yaml" ns="/onboard_detector" />
+	<rosparam file="$(find planner)/cfg/data_collection/traj_tracker_param.yaml" ns="/traj_tracker" />
 	
 	<arg name="map_directory" value="$(find planner)/map/static_map.pcd" />
 
@@ -13,8 +13,8 @@
 	<node pkg="mockamap" type="mockamap_node" name="mockamap_node" output="screen">
 		<param name="type" 			type="int" 		value="2"/>
 		<param name="x_length" 		type="int" 		value="80"/>
-		<param name="y_length" 		type="int" 		value="50"/>
-		<param name="z_length" 		type="int" 		value="5"/>
+		<param name="y_length" 		type="int" 		value="40"/>
+		<param name="z_length" 		type="int" 		value="3"/>
 		<param name="map_save_path" type="str" 		value="$(arg map_directory)"/>
 
 		<!-- type == 1 -->
@@ -33,7 +33,7 @@
 		<param name="obstacle_number"   type="int" 		value="100"/>
 	</node>
 
-	<node pkg="planner" type="dev_planner_node" name="dev_planner_node" output="screen" />
+	<node pkg="planner" type="dev_planner_node" name="dev_planner_node" output="screen" launch-prefix="xterm -e gdb -ex run --args"/>
 
     <node name="rviz" pkg="rviz" type="rviz" args="-d $(find planner)/rviz/data_collection.rviz" required="true"/>
 </launch>

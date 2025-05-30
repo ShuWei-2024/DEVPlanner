@@ -9,6 +9,13 @@ namespace DEVPlanner
 {
     struct Config
     {
+        enum PlannerMode
+        {
+            MODE_PLANNER,
+            MODE_DATA_COLLECTION,
+            MODE_TEST_PLANNER
+        };
+
         // planner_manager
         bool use_fake_detector;
         std::string target_topic;
@@ -29,6 +36,7 @@ namespace DEVPlanner
         double vert_drag;
         double paras_drag;
         double replan_thresh;
+        int    planner_mode;
         
         // optimization
         int constraint_points_perPiece;
@@ -64,6 +72,7 @@ namespace DEVPlanner
             getParam(nh, "/planner_manager/paras_drag", paras_drag, 0.01);
             getParam(nh, "/planner_manager/speed_eps", speed_eps, 0.0001);
             getParam(nh, "/planner_manager/replan_thresh", replan_thresh, 1.0);
+            getParam(nh, "/planner_manager/planner_mode", planner_mode, static_cast<int>(MODE_PLANNER));
 
             getParam(nh, "/optimization/constraint_points_perPiece", constraint_points_perPiece, 5);
             getParam(nh, "/optimization/weight_obstacle", wei_obs, 10000.0);

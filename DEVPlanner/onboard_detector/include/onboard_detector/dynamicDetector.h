@@ -160,8 +160,11 @@ namespace onboardDetector{
     public:
         dynamicDetector();
         dynamicDetector(const ros::NodeHandle& nh);
+        virtual ~dynamicDetector();
+
         void initDetector(const ros::NodeHandle& nh);
 
+        void clearBeforeDelete();
 
         void initParam();
         void registerPub();
