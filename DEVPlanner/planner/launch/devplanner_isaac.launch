@@ -4,11 +4,12 @@
 	<rosparam file="$(find planner)/cfg/isaac_sim/optimization.yaml" ns="/optimization"/>
 	<rosparam file="$(find planner)/cfg/isaac_sim/mapping_param.yaml" ns="/dynamic_map" />
 	<rosparam file="$(find planner)/cfg/isaac_sim/dynamic_detector_param.yaml" ns="/onboard_detector" />
-	<rosparam file="$(find planner)/cfg/isaac_sim/traj_tracker_param.yaml" ns="/traj_tracker" />
 
 	<node pkg="planner" type="dev_planner_node" name="dev_planner_node" output="screen" />
 
-	<node pkg="traj_tracker" type="traj_tracker" name="traj_tracker_node" output="screen" />
+	<node pkg="traj_tracker" type="traj_tracker" name="traj_tracker_node" output="screen" >
+		<rosparam file="$(find planner)/cfg/isaac_sim/traj_tracker_param.yaml" />
+	</node>
     
     <!-- <node name="rviz" pkg="rviz" type="rviz" args="-d $(find planner)/rviz/dynamic_navigation_isaac.rviz" required="true"/> -->
 </launch>

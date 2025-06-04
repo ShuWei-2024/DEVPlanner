@@ -10,6 +10,8 @@
 #include <dev_common/config.h>
 #include <Eigen/Dense>
 #include <traj_utils/PolyTraj.h>
+#include <traj_utils/TrajPoints.h>
+#include <traj_utils/Point3.h>
 #include <std_msgs/Empty.h>
 #include <random>
 #include <ctime>
@@ -120,7 +122,7 @@ namespace DEVPlanner
         bool planNextWaypoint(const Eigen::Vector3d next_wp);
         bool planFromCurrentPos(const int trial_times);
         bool planFromLocalTraj(const int trial_times=1);
-        void planFromGivenPoints(Eigen::Vector3d& startp, Eigen::Vector3d& startv,
+        bool planFromGivenPoints(Eigen::Vector3d& startp, Eigen::Vector3d& startv,
                                  Eigen::Vector3d& starta, Eigen::Vector3d& endp,
                                  Eigen::Vector3d& endv, bool target_goal=true);
         bool callReboundReplan(bool flag_use_poly_init, bool flag_randomPolyTraj);
@@ -135,9 +137,11 @@ namespace DEVPlanner
                               poly_traj::MinJerkOpt &initMJO);
         bool mondifyInCollisionFinalGoal();
         bool setLocalTrajFromOpt(const poly_traj::MinJerkOpt &opt, const bool touch_goal);
-        void fillpolyTrajMsg(traj_utils::PolyTraj &poly_msg);
         void emergencyStop(Eigen::Vector3d stop_pos);
         bool reqMap(int type=-1);
+
+        inline void fillPolyTrajMsg(traj_utils::PolyTraj &poly_msg);
+        inline void fillTrajPointsMsg(traj_utils::TrajPoints &traj_points_msg);
 
     private:
         std::shared_ptr<mapManager::dynamicMap> map_;
@@ -154,6 +158,7 @@ namespace DEVPlanner
 
         ros::Publisher poly_traj_pub_;
         ros::Publisher heartbeat_pub_;
+        ros::Publisher traj_points_pub_;
 
         ros::Timer freeMapTimer_;
         ros::Timer exec_timer_;
@@ -192,6 +197,56 @@ namespace DEVPlanner
                                  Eigen::Vector3d& point2,
                                  int max_tries = 1000);
     };
+
+    inline void PlannerManager::fillPolyTrajMsg(traj_utils::PolyTraj &poly_msg)
+	{
+		auto data = &traj_.local_traj;
+		Eigen::VectorXd durs = data->traj.getDurations();
+		int piece_num = data->traj.getPieceNum();
+
+		poly_msg.drone_id = 1;
+		poly_msg.traj_id = data->traj_id;
+		poly_msg.start_time = ros::Time(data->start_time);
+		poly_msg.order = 5; // todo, only support order = 5 now.
+		poly_msg.duration.resize(piece_num);
+		poly_msg.coef_x.resize(6 * piece_num);
+		poly_msg.coef_y.resize(6 * piece_num);
+		poly_msg.coef_z.resize(6 * piece_num);
+		
+        for (int i = 0; i < piece_num; ++i)
+		{
+			poly_msg.duration[i] = durs(i);
+
+			poly_traj::CoefficientMat cMat = data->traj.getPiece(i).getCoeffMat();
+			int i6 = i * 6;
+			for (int j = 0; j < 6; j++)
+			{
+				poly_msg.coef_x[i6 + j] = cMat(0, j);
+				poly_msg.coef_y[i6 + j] = cMat(1, j);
+				poly_msg.coef_z[i6 + j] = cMat(2, j);
+			}
+		}
+	}
+
+    inline void PlannerManager::fillTrajPointsMsg(traj_utils::TrajPoints &traj_points_msg)
+    {
+        double step_size_t = config_.collect_points_interval;
+
+        traj_points_msg.duration = step_size_t;
+        int i_end = floor(traj_.local_traj.duration / step_size_t);
+        
+        traj_points_msg.traj_points.resize(i_end);
+        Eigen::Vector3d p;
+
+        for (int i = 0; i < i_end; i++)
+        {
+            p = traj_.local_traj.traj.getPos(i * step_size_t);
+            
+            traj_points_msg.traj_points[i].x = p[0];
+            traj_points_msg.traj_points[i].y = p[1];
+            traj_points_msg.traj_points[i].z = p[2];
+        }
+    }
 }
 
 #endif // PLANNER_MANAGER_H

@@ -1,0 +1,6 @@
+<launch>
+    <node pkg="data_collection" type="data_collection.py" name="data_collection_node" output="screen">
+        <rosparam file="$(find data_collection)/cfg/data_collection.yaml" />
+        <remap from="traj_points" to="/traj_points" />
+    </node>
+</launch>

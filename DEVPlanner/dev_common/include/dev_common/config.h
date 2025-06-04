@@ -21,6 +21,7 @@ namespace DEVPlanner
         std::string target_topic;
         std::string odom_topic;
         std::string poly_traj_topic;
+        std::string traj_points_topic;
         double min_thrust;
         double max_thrust;
         double max_vel;
@@ -37,6 +38,7 @@ namespace DEVPlanner
         double paras_drag;
         double replan_thresh;
         int    planner_mode;
+        double collect_points_interval;
         
         // optimization
         int constraint_points_perPiece;
@@ -56,6 +58,7 @@ namespace DEVPlanner
             getParam(nh, "/planner_manager/target_topic", target_topic, std::string("/move_base_simple/goal"));
             getParam(nh, "/planner_manager/odom_topic", odom_topic, std::string("/mavros/local_position/odom"));
             getParam(nh, "/planner_manager/poly_traj_topic", poly_traj_topic, std::string("/ploy_traj_cmd"));
+            getParam(nh, "/planner_manager/traj_points_topic", traj_points_topic, std::string("/traj_points"));
             getParam(nh, "/planner_manager/min_thrust", min_thrust, 2.0);
             getParam(nh, "/planner_manager/max_thrust", max_thrust, 12.0);
             getParam(nh, "/planner_manager/max_vel", max_vel, 1.5);
@@ -73,6 +76,7 @@ namespace DEVPlanner
             getParam(nh, "/planner_manager/speed_eps", speed_eps, 0.0001);
             getParam(nh, "/planner_manager/replan_thresh", replan_thresh, 1.0);
             getParam(nh, "/planner_manager/planner_mode", planner_mode, static_cast<int>(MODE_PLANNER));
+            getParam(nh, "/planner_manager/collect_points_interval", collect_points_interval, 0.1);
 
             getParam(nh, "/optimization/constraint_points_perPiece", constraint_points_perPiece, 5);
             getParam(nh, "/optimization/weight_obstacle", wei_obs, 10000.0);

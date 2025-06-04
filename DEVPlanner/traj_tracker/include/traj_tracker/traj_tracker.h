@@ -32,7 +32,7 @@ namespace DEVPlanner
             if (not nh_.getParam(param, dest))
             {
 			    dest = _default;
-			    std::cout << "\033[0;33m" << "[Config]: No " << param << " param found. Use default: " << _default << "\033[0m" << std::endl;
+			    std::cout << "\033[0;33m" << "[TrajTracker.Config]: No " << param << " param found. Use default: " << _default << "\033[0m" << std::endl;
             }
             else
             {

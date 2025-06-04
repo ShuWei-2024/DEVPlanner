@@ -4,7 +4,6 @@
 	<rosparam file="$(find planner)/cfg/data_collection/optimization.yaml" ns="/optimization"/>
 	<rosparam file="$(find planner)/cfg/data_collection/mapping_param.yaml" ns="/dynamic_map" />
 	<rosparam file="$(find planner)/cfg/data_collection/dynamic_detector_param.yaml" ns="/onboard_detector" />
-	<rosparam file="$(find planner)/cfg/data_collection/traj_tracker_param.yaml" ns="/traj_tracker" />
 	
 	<arg name="map_directory" value="$(find planner)/map/static_map.pcd" />
 
@@ -34,6 +33,11 @@
 	</node>
 
 	<node pkg="planner" type="dev_planner_node" name="dev_planner_node" output="screen" launch-prefix="xterm -e gdb -ex run --args"/>
+
+	<node pkg="data_collection" type="data_collection.py" name="data_collection_node" output="screen">
+        <rosparam file="$(find planner)/cfg/data_collection/data_collection.yaml" />
+		<remap from="traj_points" to="/traj_points" />
+    </node>
 
     <node name="rviz" pkg="rviz" type="rviz" args="-d $(find planner)/rviz/data_collection.rviz" required="true"/>
 </launch>

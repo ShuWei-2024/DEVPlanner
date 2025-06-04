@@ -8,12 +8,12 @@ namespace DEVPlanner
     : nh_(nh),
      heartbeat_time_(0)
     {
-        getParam("/traj_tracker/time_forward", time_forward_, 1.0);
-        getParam("/traj_tracker/flip_yaw_at_end", flip_yaw_at_end_, false);
-        getParam("/traj_tracker/turn_yaw_to_center_at_end", turn_yaw_to_center_at_end_, false);
-        getParam("/traj_tracker/yaw_dot_max_per_sec", yaw_dot_max_per_sec_, M_PI/2);
-        getParam("/traj_tracker/yaw_dot_dot_max_per_sec", yaw_dot_dot_max_per_sec_, 3 * M_PI);
-        getParam("/traj_tracker/position_cmd_topic", position_cmd_topic_, std::string("/position_cmd"));
+        getParam("time_forward", time_forward_, 1.0);
+        getParam("flip_yaw_at_end", flip_yaw_at_end_, false);
+        getParam("turn_yaw_to_center_at_end", turn_yaw_to_center_at_end_, false);
+        getParam("yaw_dot_max_per_sec", yaw_dot_max_per_sec_, M_PI/2);
+        getParam("yaw_dot_dot_max_per_sec", yaw_dot_dot_max_per_sec_, 3 * M_PI);
+        getParam("position_cmd_topic", position_cmd_topic_, std::string("/position_cmd"));
 
         poly_traj_sub_ = nh_.subscribe("/ploy_traj_cmd", 10, &TrajTracker::poly_traj_callback, this);
         heartbeat_sub_ = nh_.subscribe("/heartbeat", 10, &TrajTracker::heartbeat_callback, this);

@@ -79,6 +79,7 @@ namespace DEVPlanner
 
 		poly_traj_pub_ = nh_.advertise<traj_utils::PolyTraj>(config_.poly_traj_topic, 10);
     	heartbeat_pub_ = nh_.advertise<std_msgs::Empty>("/heartbeat", 10);
+		traj_points_pub_ = nh_.advertise<traj_utils::TrajPoints>(config_.traj_points_topic, 100);
 	}
 
     void PlannerManager::freeMapCB(const ros::TimerEvent&)
@@ -132,7 +133,7 @@ namespace DEVPlanner
 		reqMap();
 	}
 
-	void PlannerManager::planFromGivenPoints(Eigen::Vector3d& startp, Eigen::Vector3d& startv,
+	bool PlannerManager::planFromGivenPoints(Eigen::Vector3d& startp, Eigen::Vector3d& startv,
 											 Eigen::Vector3d& starta, Eigen::Vector3d& endp,
 											 Eigen::Vector3d& endv, bool target_goal)
 	{
@@ -159,13 +160,7 @@ namespace DEVPlanner
 			}
 		}
 
-		if (plan_success)
-		{
-			traj_utils::PolyTraj poly_msg;
-			
-			fillpolyTrajMsg(poly_msg);
-			poly_traj_pub_.publish(poly_msg);
-		}
+		return plan_success;
 	}
 
 	void PlannerManager::dataCollection()
@@ -176,7 +171,7 @@ namespace DEVPlanner
 		Eigen::Vector3d target;
 		Eigen::Vector3d zero(0, 0, 0);
 
-		int count_pair_points_per_map = 10;
+		int count_pair_points_per_map = 50;
 		int count_pair_points = 0;
 		
 		map_client_.waitForExistence();
@@ -198,7 +193,6 @@ namespace DEVPlanner
 		cout << "min_range:" << min_range << " max_range:" << max_range << endl;
 		cout << "max_dist:" << max_dist << " max_dist*1/6:" << max_dist*1/6 << " max_dist*5/6:" << max_dist*5/6 << endl;
 
-		ros::Rate r_loop(1.5);
 		while (ros::ok() && !all_thread_stop_.load())
 		{
 			if(count_pair_points >= count_pair_points_per_map)
@@ -222,9 +216,13 @@ namespace DEVPlanner
 				continue;
 			}
 
-			planFromGivenPoints(start, zero, zero, target, zero);
+			if(planFromGivenPoints(start, zero, zero, target, zero))
+			{
+				traj_utils::TrajPoints traj_data;
+				fillTrajPointsMsg(traj_data);
 
-			r_loop.sleep();
+				traj_points_pub_.publish(traj_data);
+			}
 		}
 	}
 
@@ -693,7 +691,7 @@ namespace DEVPlanner
 		{
 			traj_utils::PolyTraj poly_msg;
 			
-			fillpolyTrajMsg(poly_msg);
+			fillPolyTrajMsg(poly_msg);
 			poly_traj_pub_.publish(poly_msg);
 		}
 
@@ -770,6 +768,7 @@ namespace DEVPlanner
 		{
 			static double sum_time = 0;
 			static int count_success = 0;
+			count = 0;
 			sum_time += (t_init + t_opt).toSec();
 			count_success++;
 			
@@ -952,35 +951,6 @@ namespace DEVPlanner
 		return ret;
 	}
 
-	void PlannerManager::fillpolyTrajMsg(traj_utils::PolyTraj &poly_msg)
-	{
-		auto data = &traj_.local_traj;
-		Eigen::VectorXd durs = data->traj.getDurations();
-		int piece_num = data->traj.getPieceNum();
-
-		poly_msg.drone_id = 1;
-		poly_msg.traj_id = data->traj_id;
-		poly_msg.start_time = ros::Time(data->start_time);
-		poly_msg.order = 5; // todo, only support order = 5 now.
-		poly_msg.duration.resize(piece_num);
-		poly_msg.coef_x.resize(6 * piece_num);
-		poly_msg.coef_y.resize(6 * piece_num);
-		poly_msg.coef_z.resize(6 * piece_num);
-		for (int i = 0; i < piece_num; ++i)
-		{
-			poly_msg.duration[i] = durs(i);
-
-			poly_traj::CoefficientMat cMat = data->traj.getPiece(i).getCoeffMat();
-			int i6 = i * 6;
-			for (int j = 0; j < 6; j++)
-			{
-				poly_msg.coef_x[i6 + j] = cMat(0, j);
-				poly_msg.coef_y[i6 + j] = cMat(1, j);
-				poly_msg.coef_z[i6 + j] = cMat(2, j);
-			}
-		}
-	}
-
 	void PlannerManager::emergencyStop(Eigen::Vector3d stop_pos)
 	{
 		auto ZERO = Eigen::Vector3d::Zero();
@@ -994,7 +964,7 @@ namespace DEVPlanner
 		setLocalTrajFromOpt(stopMJO, false);
 
 		traj_utils::PolyTraj poly_msg;
-		fillpolyTrajMsg(poly_msg);
+		fillPolyTrajMsg(poly_msg);
 		poly_traj_pub_.publish(poly_msg);
 	}
 
