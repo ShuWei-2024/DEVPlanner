@@ -141,7 +141,6 @@ void PX4CtrlFSM::process()
             ROS_INFO("\033[32m[px4ctrl] MANUAL_CTRL(L1) --> AUTO_TAKEOFF\033[32m");
         }
         
-
         if (rc_dy_data.toggle_reboot) {// Try to reboot. EKF2 based PX4 FCU requires reboot when its state estimator goes wrong.
         
             if (state_data.current_state.armed) {
@@ -166,8 +165,7 @@ void PX4CtrlFSM::process()
         }
         // cmd触发接收轨迹
          else if (rc_dy_data.is_command_mode && cmd_is_received(now_time)) {
-
-            if (state_data.current_state.mode == "OFFBOARD") {
+            if (state_data.current_state.mode == param.offboard_mode) {
 
                 state = CMD_CTRL;
                 des = get_cmd_des();//后续修改
@@ -189,10 +187,7 @@ void PX4CtrlFSM::process()
                     publish_trigger(odom_data.msg);
                     ROS_INFO("\033[32m[px4ctrl] TRIGGER sent, allow user command.\033[32m");    
                 }
-                
             }
-
-            // cout << "des.p=" << des.p.transpose() << endl;
         }
 
         break;
@@ -243,7 +238,14 @@ void PX4CtrlFSM::process()
             takeoff_land.delay_trigger.first = true;
             takeoff_land.delay_trigger.second = now_time + ros::Duration(AutoTakeoffLand_t::DELAY_TRIGGER_TIME);
         } else {
-            des = get_takeoff_land_des(param.takeoff_land.speed);
+            if(param.use_position_ctrl) {
+                if(!is_takeoff_send && takeoff(param.takeoff_land.height)) {
+                    is_takeoff_send = true;
+                }
+            }
+            else {
+                des = get_takeoff_land_des(param.takeoff_land.speed);
+            }
         }
 
         break;
@@ -297,37 +299,41 @@ void PX4CtrlFSM::process()
         break;
     }
 
-    // STEP2: estimate thrust model
-    if (state == AUTO_HOVER || state == CMD_CTRL) {
+    if(!param.use_position_ctrl) {
+        // STEP2: estimate thrust model
+        if (state == AUTO_HOVER || state == CMD_CTRL) {
+            // controller.estimateThrustModel(imu_data.a, bat_data.volt, param);
+            controller.estimateThrustModel(imu_data.a);
+        }
 
-        // controller.estimateThrustModel(imu_data.a, bat_data.volt, param);
-        controller.estimateThrustModel(imu_data.a);
-
-    }
-
-    // STEP3: solve and update new control commands
-    if (rotor_low_speed_during_land) {// used at the start of auto takeoff
-    
-        motors_idling(imu_data, u);
-    } else {
-
-        // controller.calculateControl(des, odom_data, imu_data, u);
-        // debug_msg = controller.calculateControl(des, odom_data, imu_data, u);   //计算角度
-        debug_msg = controller.DLQR_Control(des, odom_data, imu_data, u);   //计算角度
+        // STEP3: solve and update new control commands
+        if (rotor_low_speed_during_land) {// used at the start of auto takeoff
         
-        debug_msg.header.stamp = now_time;
-        if (param.debug) {
-            debug_pub.publish(debug_msg);
+            motors_idling(imu_data, u);
+        } else {
+
+            // controller.calculateControl(des, odom_data, imu_data, u);
+            // debug_msg = controller.calculateControl(des, odom_data, imu_data, u);   //计算角度
+            debug_msg = controller.calculateControlAC(des, odom_data, imu_data, u);   //计算角度
+            
+            debug_msg.header.stamp = now_time;
+            if (param.debug) {
+                debug_pub.publish(debug_msg);
+            }
+        }
+
+        // STEP4: publish control commands to mavros
+        if (param.use_bodyrate_ctrl) {
+            publish_bodyrate_ctrl(u, now_time);
+        } else {
+            publish_attitude_ctrl(u, now_time);
         }
     }
-
-    // STEP4: publish control commands to mavros
-    if (param.use_bodyrate_ctrl) {
-
-        publish_bodyrate_ctrl(u, now_time);
-    } else {
-
-        publish_attitude_ctrl(u, now_time);
+    else
+    {
+        if (state == AUTO_HOVER || state == CMD_CTRL) {
+            publish_pvayaw_ctrl(des, now_time);
+        }
     }
 
     // STEP5: Detect if the drone has landed
@@ -463,9 +469,6 @@ Desired_State_t PX4CtrlFSM::get_takeoff_land_des(const double speed) {
 
     ros::Time now = ros::Time::now();
     double delta_t = (now - takeoff_land.toggle_takeoff_land_time).toSec() - (speed > 0 ? AutoTakeoffLand_t::MOTORS_SPEEDUP_TIME : 0); // speed > 0 means takeoff
-    // takeoff_land.last_set_cmd_time = now;
-
-    // takeoff_land.start_pose(2) += speed * delta_t;
 
     Desired_State_t des;
     des.p = takeoff_land.start_pose.head<3>() + Eigen::Vector3d(0, 0, speed * delta_t);
@@ -501,16 +504,6 @@ void PX4CtrlFSM::set_hov_with_rc() {
 
     if (hover_pose(2) < -0.3)
         hover_pose(2) = -0.3;
-
-    // if (param.print_dbg)
-    // {
-    // 	static unsigned int count = 0;
-    // 	if (count++ % 100 == 0)
-    // 	{
-    // 		cout << "hover_pose=" << hover_pose.transpose() << endl;
-    // 		cout << "ch[0~3]=" << rc_data.ch[0] << " " << rc_data.ch[1] << " " << rc_data.ch[2] << " " << rc_data.ch[3] << endl;
-    // 	}
-    // }
 }
 
 void PX4CtrlFSM::set_start_pose_for_takeoff_land(const Odom_Data_t &odom) {
@@ -555,6 +548,30 @@ bool PX4CtrlFSM::recv_new_odom() {
     }
 
     return false;
+}
+
+void PX4CtrlFSM::publish_pvayaw_ctrl(const Desired_State_t &u, const ros::Time &stamp) {
+    
+    mavros_msgs::PositionTarget msg;
+
+    msg.header.stamp = stamp;
+    msg.header.frame_id = std::string("FCU");
+    
+    msg.coordinate_frame = mavros_msgs::PositionTarget::FRAME_LOCAL_NED;
+    msg.type_mask = mavros_msgs::PositionTarget::IGNORE_YAW_RATE;
+
+    msg.position.x = u.p(0);
+    msg.position.y = u.p(1);
+    msg.position.z = u.p(2);
+    msg.velocity.x = u.v(0);
+    msg.velocity.y = u.v(1);
+    msg.velocity.z = u.v(2);
+    msg.acceleration_or_force.x = u.a(0);
+    msg.acceleration_or_force.y = u.a(1);
+    msg.acceleration_or_force.z = u.a(2);
+    msg.yaw = u.yaw;
+
+    ctrl_pos_fcu_pub.publish(msg);
 }
 
 void PX4CtrlFSM::publish_bodyrate_ctrl(const Controller_Output_t &u, const ros::Time &stamp) {
@@ -613,12 +630,12 @@ bool PX4CtrlFSM::toggle_offboard_mode(bool on_off) {
     mavros_msgs::SetMode offb_set_mode;
 
     if (on_off) {
-
         state_data.state_before_offboard = state_data.current_state;
-        if (state_data.state_before_offboard.mode == "OFFBOARD") // Not allowed
+
+        if (state_data.state_before_offboard.mode == param.offboard_mode) // Not allowed
             state_data.state_before_offboard.mode = "MANUAL";
 
-        offb_set_mode.request.custom_mode = "OFFBOARD";
+        offb_set_mode.request.custom_mode = param.offboard_mode;
         if (!(set_FCU_mode_srv.call(offb_set_mode) && offb_set_mode.response.mode_sent)) {
 
             ROS_ERROR("Enter OFFBOARD rejected by PX4!");
@@ -635,9 +652,6 @@ bool PX4CtrlFSM::toggle_offboard_mode(bool on_off) {
     }
 
     return true;
-
-    // if (param.print_dbg)
-    // 	printf("offb_set_mode mode_sent=%d(uint8_t)\n", offb_set_mode.response.mode_sent);
 }
 
 bool PX4CtrlFSM::toggle_arm_disarm(bool arm) {
@@ -670,7 +684,21 @@ void PX4CtrlFSM::reboot_FCU() {
     reboot_FCU_srv.call(reboot_srv);
 
     ROS_INFO("Reboot FCU");
+}
 
-    // if (param.print_dbg)
-    // 	printf("reboot result=%d(uint8_t), success=%d(uint8_t)\n", reboot_srv.response.result, reboot_srv.response.success);
+bool PX4CtrlFSM::takeoff(int height) {
+    mavros_msgs::CommandTOL takeoff_cmd;
+
+    takeoff_cmd.request.altitude = height;
+    takeoff_cmd.request.latitude  = 0.0;   // 不使用 GPS 起飞时必须为 0
+    takeoff_cmd.request.longitude = 0.0;
+    takeoff_cmd.request.min_pitch = 0.0;
+    takeoff_cmd.request.yaw       = 0.0;
+
+    if (!(takeoff_srv.call(takeoff_cmd) && takeoff_cmd.response.success)) {
+        ROS_ERROR("Takeoff command rejected!");
+        return false;
+    }
+
+    return true;
 }

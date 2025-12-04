@@ -236,8 +236,12 @@ LinearControl::calculateControl(const Desired_State_t &des,
     * Eigen::AngleAxisd(pitch,Eigen::Vector3d::UnitY())
     * Eigen::AngleAxisd(roll,Eigen::Vector3d::UnitX());
     u.q = imu.q * odom.q.inverse() * q;// Align with FCU frame
+    
+    debug_msg_.des_p_x = des.p(0);
+    debug_msg_.des_p_y = des.p(1);
+    debug_msg_.des_p_z = des.p(2);
+    debug_msg_.des_yaw = des.yaw;
 
-  
     debug_msg_.des_v_x = des.v(0);
     debug_msg_.des_v_y = des.v(1);
     debug_msg_.des_v_z = des.v(2);
@@ -261,6 +265,127 @@ LinearControl::calculateControl(const Desired_State_t &des,
     }
     return debug_msg_;
   
+}
+
+quadrotor_msgs::Px4ctrlDebug
+LinearControl::calculateControlAC(const Desired_State_t &des,
+                                const Odom_Data_t &odom,
+                                const Imu_Data_t &imu, 
+                                Controller_Output_t &u) {
+
+    //compute disired acceleration
+    Eigen::Vector3d des_acc(0.0, 0.0, 0.0), des_vel(0.0, 0.0, 0.0);
+    Eigen::Vector3d Kp, Kv, Kvi, Kvd, ev, evd;
+    Kp << param_.normal_gain.Kp0, param_.normal_gain.Kp1, param_.normal_gain.Kp2;
+    Kv << param_.normal_gain.Kv0, param_.normal_gain.Kv1, param_.normal_gain.Kv2;
+    Kvi << param_.normal_gain.Kvi0, param_.normal_gain.Kvi0, param_.normal_gain.Kvi0;
+    Kvd << param_.normal_gain.Kvd0, param_.normal_gain.Kvd0, param_.normal_gain.Kvd0;
+    dt = 1.0 / (double)param_.ctrl_freq_max;
+    
+    des_vel = des.v + Kp.asDiagonal() * (des.p - odom.p);
+    ev = des_vel - odom.v;
+    int_e_v += ev * dt;
+    evd = (pre_e_v - ev) / dt;
+    pre_e_v = ev;
+    
+    des_acc = des.a + Kv.asDiagonal() * ev + Kvi.asDiagonal() * int_e_v + Kvd.asDiagonal() * evd;
+    des_acc += Eigen::Vector3d(0, 0, param_.gra);
+
+    u.thrust = computeDesiredCollectiveThrustSignal(des_acc);
+    
+    const double EPS = 1e-6;
+    double a_norm = des_acc.norm();
+    if (a_norm < EPS) {
+        // 退化处理：加速度太小，无法确定方向，保持上次姿态
+        u.q = odom.q;
+    }
+    else
+    {
+        // b3：机体 z 轴在世界系下的方向（推力方向）
+        Eigen::Vector3d b3 = des_acc / a_norm;
+
+        // ------ 限制机体Z轴 <= max_angle
+        Eigen::Vector3d ez(0, 0, 1);
+        double cos_max = std::cos(param_.max_angle);
+        double cos_theta = b3.dot(ez);
+
+        if (cos_theta < cos_max) {
+            Eigen::Vector3d t = b3 - cos_theta * ez;
+            double t_norm = t.norm();
+            if (t_norm < EPS) {
+                t = Eigen::Vector3d(1, 0, 0);
+                t_norm = 1.0;
+            }
+            Eigen::Vector3d t_hat = t / t_norm;
+            b3 = cos_max * ez + std::sin(param_.max_angle) * t_hat;
+            b3.normalize();
+        }
+
+        // 期望水平朝向投影
+        Eigen::Vector3d b1c(std::cos(des.yaw), std::sin(des.yaw), 0.0);
+
+        // b2 = normalized(b3 x b1c)，若退化则用备用向量
+        Eigen::Vector3d cross = b3.cross(b1c);
+        double cross_norm = cross.norm();
+
+        Eigen::Vector3d b2;
+        if (cross_norm < EPS) {
+            // b3 与 b1c 近似共线。选择一个与 b3 不共线的备用水平向量
+            Eigen::Vector3d alt(-std::sin(des.yaw), std::cos(des.yaw), 0.0); // 90° 旋转的水平向量
+            cross = b3.cross(alt);
+            cross_norm = cross.norm();
+            
+            if (cross_norm < EPS) {
+                // 极端退化（几乎不可能同时发生），取任意垂直基
+                // 例如若 b3 接近 [0,0,±1]，设 b2 = [0,1,0]
+                b2 = Eigen::Vector3d::UnitY();
+            } else {
+                b2 = cross / cross_norm;
+            }
+        } else {
+            b2 = cross / cross_norm;
+        }
+
+        Eigen::Vector3d b1 = b2.cross(b3);
+
+        Eigen::Matrix3d Rdes;
+        Rdes.col(0) = b1;
+        Rdes.col(1) = b2;
+        Rdes.col(2) = b3;
+
+        u.q = Eigen::Quaterniond(Rdes);
+    }
+
+    u.q = imu.q * odom.q.inverse() * u.q;
+
+    debug_msg_.des_p_x = des.p(0);
+    debug_msg_.des_p_y = des.p(1);
+    debug_msg_.des_p_z = des.p(2);
+    debug_msg_.des_yaw = des.yaw;
+
+    debug_msg_.des_v_x = des.v(0);
+    debug_msg_.des_v_y = des.v(1);
+    debug_msg_.des_v_z = des.v(2);
+
+    debug_msg_.des_a_x = des_acc(0);
+    debug_msg_.des_a_y = des_acc(1);
+    debug_msg_.des_a_z = des_acc(2);
+
+    debug_msg_.des_q_x = u.q.x();
+    debug_msg_.des_q_y = u.q.y();
+    debug_msg_.des_q_z = u.q.z();
+    debug_msg_.des_q_w = u.q.w();
+
+    debug_msg_.des_thr = u.thrust;
+    
+    // Used for thrust-accel mapping estimation
+    timed_thrust_.push(std::pair<ros::Time, double>(ros::Time::now(), u.thrust));
+    while (timed_thrust_.size() > 100) {
+
+        timed_thrust_.pop();
+    }
+
+    return debug_msg_;
 }
 
 /*
@@ -324,6 +449,9 @@ bool LinearControl::estimateThrustModel(
 void LinearControl::resetThrustMapping(void) {
     thr2acc_ = param_.gra / param_.thr_map.hover_percentage;
     P_ = 1e6;
+    
+    pre_e_v(0) = 0; pre_e_v(1) = 0; pre_e_v(2) = 0;
+    int_e_v(0) = 0; int_e_v(1) = 0; int_e_v(2) = 0;
 }
 
 void LinearControl::normalizeWithGrad(const Eigen::Vector3d &x,

@@ -9,9 +9,10 @@
 #include <mavros_msgs/SetMode.h>
 #include <mavros_msgs/CommandLong.h>
 #include <mavros_msgs/CommandBool.h>
+#include <mavros_msgs/PositionTarget.h>
+#include <mavros_msgs/CommandTOL.h>
 
 #include "ROScallback.h"
-// #include "ThrustCurve.h"
 #include "controller1.h"
 
 struct AutoTakeoffLand_t
@@ -57,9 +58,11 @@ public:
 
     ros::Publisher traj_start_trigger_pub;
     ros::Publisher ctrl_FCU_pub;
+    ros::Publisher ctrl_pos_fcu_pub;
     ros::Publisher debug_pub; //debug
     ros::ServiceClient set_FCU_mode_srv;
     ros::ServiceClient arming_client_srv;
+    ros::ServiceClient takeoff_srv;
     ros::ServiceClient reboot_FCU_srv;
 
     quadrotor_msgs::Px4ctrlDebug debug_msg; //debug
@@ -91,6 +94,7 @@ private:
     State_t state; // Should only be changed in PX4CtrlFSM::process() function!
     AutoTakeoffLand_t takeoff_land;
     RcDy_Data_t rc_dy_data;
+    bool is_takeoff_send = false;
     // ---- control related ----
     Desired_State_t get_hover_des();
     Desired_State_t get_hover_des2();
@@ -110,7 +114,9 @@ private:
     bool toggle_offboard_mode(bool on_off); // It will only try to toggle once, so not blocked.
     bool toggle_arm_disarm(bool arm); // It will only try to toggle once, so not blocked.
     void reboot_FCU();
+    bool takeoff(int height);
 
+    void publish_pvayaw_ctrl(const Desired_State_t &u, const ros::Time &stamp);
     void publish_bodyrate_ctrl(const Controller_Output_t &u, const ros::Time &stamp);
     void publish_attitude_ctrl(const Controller_Output_t &u, const ros::Time &stamp);
     void publish_trigger(const nav_msgs::Odometry &odom_msg);

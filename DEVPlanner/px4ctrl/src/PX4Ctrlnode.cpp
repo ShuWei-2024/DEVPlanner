@@ -78,6 +78,7 @@ int main(int argc, char *argv[])
                                                   ros::TransportHints().tcpNoDelay());
 
     fsm.ctrl_FCU_pub = nh.advertise<mavros_msgs::AttitudeTarget>("mavros/setpoint_raw/attitude", 10);
+    fsm.ctrl_pos_fcu_pub = nh.advertise<mavros_msgs::PositionTarget>("mavros/setpoint_raw/local", 10);
     fsm.traj_start_trigger_pub = nh.advertise<geometry_msgs::PoseStamped>("/traj_start_trigger", 10);
 
     fsm.debug_pub = nh.advertise<quadrotor_msgs::Px4ctrlDebug>("/debugPx4ctrl", 10); // debug
@@ -85,6 +86,7 @@ int main(int argc, char *argv[])
     fsm.set_FCU_mode_srv = nh.serviceClient<mavros_msgs::SetMode>("mavros/set_mode");
     fsm.arming_client_srv = nh.serviceClient<mavros_msgs::CommandBool>("mavros/cmd/arming");
     fsm.reboot_FCU_srv = nh.serviceClient<mavros_msgs::CommandLong>("mavros/cmd/command");
+    fsm.takeoff_srv = nh.serviceClient<mavros_msgs::CommandTOL>("mavros/cmd/takeoff");
 
     ros::Duration(0.5).sleep();
 

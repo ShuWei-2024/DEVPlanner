@@ -2,6 +2,7 @@
 #define __PX4CTRLPARAM_H
 
 #include <ros/ros.h>
+#include <string>
 
 class Parameter_t
 {
@@ -81,8 +82,10 @@ public:
     bool debug;
 
     bool use_bodyrate_ctrl;
+    bool use_position_ctrl;
     bool perform_aerodynamics_compensation;
-    // bool print_dbg;
+    bool is_apm;
+    std::string offboard_mode;
 
     Parameter_t();
     void config_from_ros_handle(const ros::NodeHandle &nh);

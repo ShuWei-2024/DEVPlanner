@@ -460,7 +460,7 @@ namespace DEVPlanner
 
 			ROS_INFO("Received goal: %f, %f, %f", msg->pose.position.x, msg->pose.position.y, 1.0);
 
-			Eigen::Vector3d end_wp(msg->pose.position.x, msg->pose.position.y, 1.0);
+			Eigen::Vector3d end_wp(msg->pose.position.x, msg->pose.position.y, 2.0);
 			if (planNextWaypoint(end_wp))
 			{
 				target_received_ = true;

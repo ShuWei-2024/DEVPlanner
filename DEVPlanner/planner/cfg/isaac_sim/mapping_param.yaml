@@ -2,8 +2,8 @@ sensor_input_mode: 0 # 0 camera 1: lidar
 localization_mode: 1 # 0: pose (default) 1: odom
 depth_image_topic: /drone1/camera/depth
 # depth_image_topic: /no_topic
-pose_topic: /drone1/state/pose
-odom_topic: /drone1/state/odom
+pose_topic:  /mavros/local_position/pose
+odom_topic:  /mavros/local_position/odom
 
 # robot size
 robot_size: [0.6, 0.6, 0.4]

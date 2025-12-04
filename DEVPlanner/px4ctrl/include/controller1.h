@@ -65,7 +65,7 @@ class LinearControl
 public:
     LinearControl(Parameter_t &);
 
-    Eigen::Vector3d int_e_v;
+    Eigen::Vector3d int_e_v, pre_e_v;
     Eigen::Matrix3d Kp;
 	Eigen::Matrix3d Kv;
 	Eigen::Matrix3d Kvi;
@@ -85,6 +85,12 @@ public:
         const Odom_Data_t &odom,
         const Imu_Data_t &imu, 
         Controller_Output_t &u);
+    
+    quadrotor_msgs::Px4ctrlDebug
+    calculateControlAC(const Desired_State_t &des,
+                        const Odom_Data_t &odom,
+                        const Imu_Data_t &imu, 
+                        Controller_Output_t &u);
     
     Controller_Output_t computeNominalReferenceInputs(
     const Desired_State_t& reference_state,
