@@ -322,7 +322,8 @@ namespace DEVPlanner
 			{
 				/* determine if need to replan */
 				LocalTrajData *info = &traj_.local_traj;
-				double t_cur = ros::Time::now().toSec() - info->start_time;
+				exec_time_ = info->traj.findNearestTime(curr_pos_);
+				double t_cur = exec_time_;
 				t_cur = min(info->duration, t_cur);
 
 				bool touch_the_goal = ((local_target_pt_ - final_goal_).norm() < 1e-2);
@@ -380,7 +381,7 @@ namespace DEVPlanner
 		/* --------- collision check data ---------- */
 		LocalTrajData *info = &traj_.local_traj;
 		
-		const double t_cur = ros::Time::now().toSec() - info->start_time;
+		const double t_cur = exec_time_;
 		PtsChk_t pts_chk = info->pts_chk;
 
 		if (exec_state_ == WAIT_TARGET || info->traj_id <= 0)
@@ -460,7 +461,7 @@ namespace DEVPlanner
 
 			ROS_INFO("Received goal: %f, %f, %f", msg->pose.position.x, msg->pose.position.y, 1.0);
 
-			Eigen::Vector3d end_wp(msg->pose.position.x, msg->pose.position.y, 2.0);
+			Eigen::Vector3d end_wp(msg->pose.position.x, msg->pose.position.y, 1.0);
 			if (planNextWaypoint(end_wp))
 			{
 				target_received_ = true;
@@ -587,7 +588,7 @@ namespace DEVPlanner
 					ros::spinOnce();
 					ros::Duration(0.001).sleep();
 				}
-
+				
 				changeFSMExecState(REPLAN_TRAJ, "TRIG");
 			}
 					
@@ -625,7 +626,7 @@ namespace DEVPlanner
 	bool PlannerManager::planFromLocalTraj(const int trial_times /*=1*/)
 	{
 		LocalTrajData *info = &traj_.local_traj;
-		double t_cur = ros::Time::now().toSec() - info->start_time;
+		double t_cur = exec_time_;
 
 		start_pt_ = info->traj.getPos(t_cur);
 		start_vel_ = info->traj.getVel(t_cur);
@@ -693,6 +694,10 @@ namespace DEVPlanner
 			
 			fillPolyTrajMsg(poly_msg);
 			poly_traj_pub_.publish(poly_msg);
+
+			traj_.local_traj.traj.samplePoints(0.001);
+
+			exec_time_ = 0;
 		}
 
 		return plan_success;
@@ -887,7 +892,7 @@ namespace DEVPlanner
 			/* the trajectory time system is a little bit complicated... */
 			// passed_t_on_lctraj 局部轨迹已经执行了多少时间
 			// t_to_lc_end 还有多少时间没有执行
-			double passed_t_on_lctraj = ros::Time::now().toSec() - traj_.local_traj.start_time;
+			double passed_t_on_lctraj = exec_time_;
 			double t_to_lc_end = traj_.local_traj.duration - passed_t_on_lctraj;
 			if (t_to_lc_end < 0)
 			{

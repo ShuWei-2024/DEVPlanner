@@ -6,7 +6,11 @@ namespace DEVPlanner
 {
     TrajTracker::TrajTracker(ros::NodeHandle nh)
     : nh_(nh),
-     heartbeat_time_(0)
+     heartbeat_time_(0),
+     stateOdom(ft::Model::numState, 1),
+     stateOdomPrevious(ft::Model::numState, 1),
+     stateCmd(ft::Model::numState, 1),
+     stateMpc(ft::Model::numState, 1)
     {
         getParam("time_forward", time_forward_, 1.0);
         getParam("flip_yaw_at_end", flip_yaw_at_end_, false);
@@ -14,11 +18,19 @@ namespace DEVPlanner
         getParam("yaw_dot_max_per_sec", yaw_dot_max_per_sec_, M_PI/2);
         getParam("yaw_dot_dot_max_per_sec", yaw_dot_dot_max_per_sec_, 3 * M_PI);
         getParam("position_cmd_topic", position_cmd_topic_, std::string("/position_cmd"));
+        getParam("enable_mpc", enable_mpc, false);        
 
         poly_traj_sub_ = nh_.subscribe("/ploy_traj_cmd", 10, &TrajTracker::poly_traj_callback, this);
         heartbeat_sub_ = nh_.subscribe("/heartbeat", 10, &TrajTracker::heartbeat_callback, this);
-        cmd_timer_ = nh_.createTimer(ros::Duration(0.01), &TrajTracker::cmd_callback, this);
+        sub_odom_ = nh_.subscribe("odom", 5, &TrajTracker::odom_callback, this, ros::TransportHints().tcpNoDelay());
         pos_cmd_pub_ = nh_.advertise<quadrotor_msgs::PositionCommand>(position_cmd_topic_, 50);
+        theta_pub_ = nh_.advertise<visualization_msgs::Marker>("theta_debug", 1);
+        predict_pub_ = nh_.advertise<nav_msgs::Path>("predict_path", 1);
+        
+        cmd_timer_ = nh_.createTimer(ros::Duration(0.01), &TrajTracker::cmd_callback, this);
+
+        if(enable_mpc)
+            timer_mpc_ = nh_.createTimer(ros::Duration(mpcT), &TrajTracker::mpc_callback, this);
 
         last_yaw_ = 0.0;
         last_yawdot_ = 0.0;
@@ -44,6 +56,10 @@ namespace DEVPlanner
             return;
         }
 
+        real_time = 0;
+        state_predict_done = false;
+        receive_traj_ = false;
+
         int piece_nums = msg->duration.size();
         std::vector<double> dura(piece_nums);
         std::vector<poly_traj::CoefficientMat> cMats(piece_nums);
@@ -65,8 +81,44 @@ namespace DEVPlanner
         start_time_ = msg->start_time;
         traj_duration_ = traj_->getTotalDuration();
         traj_id_ = msg->traj_id;
+        
+        if(enable_mpc)
+        {
+            traj_->samplePoints(0.001);
+            mpc_solver.setTrajectory(traj_);
+        }
 
+        fail_times = 0;
+        emergency_stop = false;
         receive_traj_ = true;
+    }
+
+    void TrajTracker::odom_callback(const nav_msgs::Odometry& odom)
+    {
+        odomRead = true;
+        global_odom = odom;
+        
+        odomT = (odom.header.stamp - tOdom).toSec();
+        tOdom = odom.header.stamp;
+        
+        pDrone << odom.pose.pose.position.x, odom.pose.pose.position.y, odom.pose.pose.position.z;
+        vDrone << odom.twist.twist.linear.x, odom.twist.twist.linear.y, odom.twist.twist.linear.z;
+        aDrone << odom.twist.twist.angular.x, odom.twist.twist.angular.y, odom.twist.twist.angular.z;
+        
+        if(enable_mpc)
+        {
+            stateOdomPrevious = stateOdom;
+            
+            stateOdom.coeffRef(0, 0) = pDrone(0);
+            stateOdom.coeffRef(3, 0) = pDrone(1);
+            stateOdom.coeffRef(6, 0) = pDrone(2);
+            stateOdom.coeffRef(1, 0) = vDrone(0);
+            stateOdom.coeffRef(4, 0) = vDrone(1);
+            stateOdom.coeffRef(7, 0) = vDrone(2);
+            stateOdom.coeffRef(9, 0) = receive_traj_ ? traj_->findNearestTime(pDrone) : 0;
+        }
+        
+        odomRead = false;
     }
 
     std::pair<double, double> TrajTracker::calculate_yaw(double t_cur, Eigen::Vector3d &pos, double dt)
@@ -155,6 +207,64 @@ namespace DEVPlanner
         last_pos_ = p;
     }
 
+    void TrajTracker::mpc_callback(const ros::TimerEvent& event)
+    {
+        if(!receive_traj_ || !enable_mpc) return;
+
+        while (ros::ok() && odomRead);
+        
+        mpcInit = true;
+        tMpc = ros::Time::now();
+        stateL = mpc_solver.statePredict.col(0);
+        stateR = mpc_solver.statePredict.col(1);
+        // calculate stateMPC
+        stateMpc = (stateOdom - stateOdomPrevious) / odomT * (tMpc - tOdom).toSec() + stateOdom;
+        
+        // update some state from last horizon
+        if (fail_times > 3)
+        {
+            stateMpc.coeffRef(2, 0) = 0;
+            stateMpc.coeffRef(5, 0) = 0;
+            stateMpc.coeffRef(8, 0) = 0;
+            stateMpc.coeffRef(10, 0) = 0;
+            stateMpc.coeffRef(11, 0) = 0;
+            mpc_solver.initStatus = true;
+            mpcInit = false;
+            if (mpc_solver.solveMpcQp(stateMpc, real_time))            
+            {
+                ROS_WARN("come on! Your disturbance too fierce!");
+                publish_cmd(last_pos_, Vector3d::Zero(), Vector3d::Zero(), Vector3d::Zero(), last_yaw_, 0);
+                emergency_stop = true;
+            }
+            else
+            {
+                fail_times = 0;
+            }
+        }
+        else
+        {
+            stateMpc.coeffRef(2, 0) = mpc_solver.statePredict.coeffRef(2, 1); // ax
+            stateMpc.coeffRef(5, 0) = mpc_solver.statePredict.coeffRef(5, 1); // ay
+            stateMpc.coeffRef(8, 0) = mpc_solver.statePredict.coeffRef(8, 1); // az
+            stateMpc.coeffRef(10, 0) = mpc_solver.statePredict.coeffRef(10, 1); // vtheta
+            stateMpc.coeffRef(11, 0) = mpc_solver.statePredict.coeffRef(11, 1); // atheta
+            mpcInit = false;
+            if (mpc_solver.solveMpcQp(stateMpc, real_time))
+            {
+                fail_times++;
+            }
+            else
+            {
+                fail_times = 0;
+            }
+        }
+
+        state_predict_done = true;
+
+        theta_pub_.publish(mpc_solver.displayPtr->theta_msg);
+        predict_pub_.publish(mpc_solver.displayPtr->trajPred_msg);
+    }
+
     void TrajTracker::cmd_callback(const ros::TimerEvent &e)
     {
         /* no publishing before receive traj_ and have heartbeat */
@@ -175,22 +285,50 @@ namespace DEVPlanner
             receive_traj_ = false;
             publish_cmd(last_pos_, Vector3d::Zero(), Vector3d::Zero(), Vector3d::Zero(), last_yaw_, 0);
         }
-
-        double t_cur = (time_now - start_time_).toSec();
+        
+        static ros::Time time_last = ros::Time::now();
 
         Eigen::Vector3d pos(Eigen::Vector3d::Zero()), vel(Eigen::Vector3d::Zero()), acc(Eigen::Vector3d::Zero()), jer(Eigen::Vector3d::Zero());
         std::pair<double, double> yaw_yawdot(0, 0);
 
-        static ros::Time time_last = ros::Time::now();
+        double t_cur = enable_mpc ? traj_->findNearestTime(pDrone) : (time_now - start_time_).toSec();
+        double eps = 0.1;
 
-        static bool finished = false;
-    
-        if (t_cur < traj_duration_ && t_cur >= 0.0)
+        if ( ((enable_mpc && (traj_duration_-t_cur) > eps) || (!enable_mpc && t_cur < traj_duration_)) && t_cur >= 0.0)
         {
-            pos = traj_->getPos(t_cur);
-            vel = traj_->getVel(t_cur);
-            acc = traj_->getAcc(t_cur);
-            jer = traj_->getJer(t_cur);
+            if(enable_mpc)
+            {
+                if(state_predict_done && !emergency_stop)
+                {
+                    real_time += 0.01;
+                    if(real_time >= traj_duration_)
+                        real_time = traj_duration_;
+
+                    while(ros::ok() && mpcInit);
+                    
+                    double deltaT = (ros::Time::now() - tMpc).toSec();
+                    stateCmd = stateL + (stateR-stateL)*deltaT/mpcT;
+                    
+                    pos(0) = stateCmd.coeffRef(0,0);
+                    pos(1) = stateCmd.coeffRef(3,0);
+                    pos(2) = stateCmd.coeffRef(6,0);
+                    vel(0) = stateCmd.coeffRef(1,0);
+                    vel(1) = stateCmd.coeffRef(4,0);
+                    vel(2) = stateCmd.coeffRef(7,0);
+                    acc(0) = stateCmd.coeffRef(2,0);
+                    acc(1) = stateCmd.coeffRef(5,0);
+                    acc(2) = stateCmd.coeffRef(8,0);
+                }
+                else
+                    return;
+            }
+            else
+            {
+                pos = traj_->getPos(t_cur);
+                vel = traj_->getVel(t_cur);
+                acc = traj_->getAcc(t_cur);
+                jer = traj_->getJer(t_cur);
+            }
 
             /*** calculate yaw ***/
             yaw_yawdot = calculate_yaw(t_cur, pos, (time_now - time_last).toSec());
@@ -198,7 +336,6 @@ namespace DEVPlanner
 
             time_last = time_now;
             last_yaw_ = yaw_yawdot.first;
-            last_pos_ = pos;
 
             slowly_flip_yaw_target_ = yaw_yawdot.first + M_PI;
             if (slowly_flip_yaw_target_ > M_PI)
@@ -212,7 +349,7 @@ namespace DEVPlanner
             publish_cmd(pos, vel, acc, jer, yaw_yawdot.first, yaw_yawdot.second);
             finished = false;
         }
-        else if (t_cur >= traj_duration_ && flip_yaw_at_end_)
+        else if ( ((enable_mpc && (traj_duration_-t_cur) <= eps) || (!enable_mpc && t_cur >= traj_duration_)) && flip_yaw_at_end_)
         {
             if (finished)
                 return;
@@ -247,7 +384,7 @@ namespace DEVPlanner
 
             publish_cmd(pos, vel, acc, jer, yaw_yawdot.first, yaw_yawdot.second);
         }
-        else if (t_cur >= traj_duration_ && turn_yaw_to_center_at_end_)
+        else if ( ((enable_mpc && (traj_duration_-t_cur) <= eps) || (!enable_mpc && t_cur >= traj_duration_)) && turn_yaw_to_center_at_end_)
         {
             if (finished)
                 return;

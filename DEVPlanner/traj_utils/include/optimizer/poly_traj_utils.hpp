@@ -389,6 +389,8 @@ namespace poly_traj
     private:
         typedef std::vector<Piece> Pieces;
         Pieces pieces;
+        std::vector<double> theta_sample;
+        std::vector<Eigen::Vector3d> pos_sample;
 
     public:
         Trajectory() = default;
@@ -441,6 +443,129 @@ namespace poly_traj
             }
             positions.col(N) = pieces[N - 1].getPos(pieces[N - 1].getDuration());
             return positions;
+        }
+
+        double findNearestTime(Eigen::Vector3d& position)
+        {
+            Eigen::Vector3d thetaPoint;
+            std::size_t index = 0;
+            double distance = 0;
+            double nearestTheta = 0;
+            double distanceMin = 10;
+            
+            // sampling method for finding the nearest point on the trajectory
+            for (std::size_t i = 0; i < theta_sample.size(); i += 1000)
+            {
+                distance = (position - pos_sample[i]).squaredNorm();
+                if (distance < distanceMin)
+                {
+                    distanceMin = distance;
+                    nearestTheta = theta_sample[i];
+                    index = i;
+                }
+            }
+            for (std::size_t i = ((index - 1000) > 0 ? index - 1000 : 0); i < (index + 1000 < theta_sample.size() ? index + 1000 : theta_sample.size() - 1); i += 100)        
+            {
+                distance = (position - pos_sample[i]).squaredNorm();
+                if (distance < distanceMin)
+                {
+                    distanceMin = distance;
+                    nearestTheta = theta_sample[i];
+                    index = i;
+                }
+            }
+            for (std::size_t i = ((index - 100) > 0 ? index - 100 : 0); i < (index + 100 < theta_sample.size() ? index + 100 : theta_sample.size() - 1); i += 10)
+            {
+                distance = (position - pos_sample[i]).squaredNorm();
+                if (distance < distanceMin)
+                {
+                    distanceMin = distance;
+                    nearestTheta = theta_sample[i];
+                    index = i;
+                }
+            }
+            for (std::size_t i = ((index - 10) > 0 ? index - 10 : 0); i < (index + 10 < theta_sample.size() ? index + 10 : theta_sample.size() - 1); i += 1)
+            {
+                distance = (position - pos_sample[i]).squaredNorm();
+                if (distance < distanceMin)
+                {
+                    distanceMin = distance;
+                    nearestTheta = theta_sample[i];
+                }
+            }
+
+            return nearestTheta;
+        }
+
+        double findNearestTime(double t, Eigen::Vector3d& position)
+        {
+            Eigen::Vector3d thetaPoint;
+            std::size_t index = 0;
+            std::size_t left = 0;
+            std::size_t right = theta_sample.size() - 1;
+            double distance = 0;
+            double nearestTheta = 0;
+            double distanceMin = 10;
+            double error = 10;
+
+            while (fabs(error) > 0.005)
+            {
+                error = theta_sample[index] - t;
+                if (error > 0)
+                {
+                    right = index;
+                    index = (index + left) / 2;
+                }
+                else
+                {
+                    left = index;
+                    index = (index + right) / 2;
+                }
+            }
+            for (std::size_t i = ((index - 1000) > 0 ? index - 1000 : 0); i < (index + 1000 < theta_sample.size() ? index + 1000 : theta_sample.size() - 1); i += 100)
+            {
+                distance = (position - pos_sample[i]).squaredNorm();
+                if (distance < distanceMin)
+                {
+                    distanceMin = distance;
+                    nearestTheta = theta_sample[i];
+                    index = i;
+                }
+            }
+            for (std::size_t i = ((index - 100) > 0 ? index - 100 : 0); i < (index + 100 < theta_sample.size() ? index + 100 : theta_sample.size() - 1); i += 10)
+            {
+                distance = (position - pos_sample[i]).squaredNorm();
+                if (distance < distanceMin)
+                {
+                    distanceMin = distance;
+                    nearestTheta = theta_sample[i];
+                    index = i;
+                }
+            }
+            for (std::size_t i = ((index - 10) > 0 ? index - 10 : 0); i < (index + 10 < theta_sample.size() ? index + 10 : theta_sample.size() - 1); i += 1)
+            {
+                distance = (position - pos_sample[i]).squaredNorm();
+                if (distance < distanceMin)
+                {
+                    distanceMin = distance;
+                    nearestTheta = theta_sample[i];
+                }
+            }
+
+            return nearestTheta;
+        };
+
+        void samplePoints(const double step = 0.001)
+        {
+            pos_sample.clear();
+			theta_sample.clear();
+			double dur = getTotalDuration();
+
+			for(double t=0; t<dur; t+=step)
+			{
+				pos_sample.push_back(getPos(t));
+				theta_sample.push_back(t);
+			}
         }
 
         inline const Piece &operator[](int i) const
@@ -522,6 +647,14 @@ namespace poly_traj
                 t += pieces[idx].getDuration();
             }
             return idx;
+        }
+
+        inline void getPV(double t, Eigen::Vector3d& position, Eigen::Vector3d& velocity)
+        {
+            int pieceIdx = locatePieceIdx(t);
+            
+            position = pieces[pieceIdx].getPos(t);
+            velocity = pieces[pieceIdx].getVel(t);
         }
 
         inline Eigen::Vector3d getPos(double t) const

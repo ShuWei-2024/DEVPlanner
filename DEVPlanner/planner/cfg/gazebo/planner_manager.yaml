@@ -1,4 +1,4 @@
-use_fake_detector: false
+use_fake_detector: true
 planner_mode: 0   # 0: planner 1: data_collection 2: planner test
 target_topic: /move_base_simple/goal
 odom_topic: /mavros/local_position/odom
@@ -12,7 +12,7 @@ max_tilt_angle: 1.05
 planning_horizen: 6
 polyTraj_piece_length: 2
 emergency_thresh_time: 1
-replan_thresh: 1.0
+replan_thresh: 2
 # physicalParams
 vehicle_mass: 1
 grav_acc: 9.8

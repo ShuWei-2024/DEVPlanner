@@ -10,8 +10,9 @@
 
 	<node pkg="planner" type="dev_planner_node" name="dev_planner_node" output="screen" />
 
-	<node pkg="traj_tracker" type="traj_tracker" name="traj_tracker_node" output="screen" >
+	<node pkg="traj_tracker" type="traj_tracker" name="traj_tracker_node" output="screen" launch-prefix="xterm -e gdb -ex run --args" >
 		<rosparam file="$(find planner)/cfg/gazebo/traj_tracker_param.yaml"/>
+		<remap from="~odom" to="/mavros/local_position/odom" />
 	</node>
     
     <node name="rviz" pkg="rviz" type="rviz" args="-d $(find planner)/rviz/dynamic_navigation.rviz" required="true"/>

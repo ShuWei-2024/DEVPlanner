@@ -13,6 +13,7 @@
 #include <traj_utils/TrajPoints.h>
 #include <traj_utils/Point3.h>
 #include <std_msgs/Empty.h>
+#include <std_msgs/Float64.h>
 #include <random>
 #include <ctime>
 #include <thread>
@@ -179,7 +180,8 @@ namespace DEVPlanner
         bool odom_received_ = false;
         bool target_received_ = false;
         bool flag_escape_emergency_ = true;
-
+        
+        double exec_time_ = 0.0;
         int continous_failures_count_ = 0;
 
         Config config_;

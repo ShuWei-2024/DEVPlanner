@@ -8,7 +8,9 @@ int main(int argc, char **argv)
     ros::NodeHandle nh("~");
     DEVPlanner::TrajTracker traj_tracker(nh);
 
-    ros::spin();
+    ros::MultiThreadedSpinner spinner(4);
+
+    spinner.spin();
 
     return 0;
 }
