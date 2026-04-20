@@ -5,3 +5,4 @@ yaw_dot_max_per_sec: 1.57  # PI/2
 yaw_dot_dot_max_per_sec: 9.4377 # 3*PI
 position_cmd_topic: "/position_cmd"
 enable_mpc: false
+enable_debug: false

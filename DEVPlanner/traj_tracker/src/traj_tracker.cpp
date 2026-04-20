@@ -18,7 +18,8 @@ namespace DEVPlanner
         getParam("yaw_dot_max_per_sec", yaw_dot_max_per_sec_, M_PI/2);
         getParam("yaw_dot_dot_max_per_sec", yaw_dot_dot_max_per_sec_, 3 * M_PI);
         getParam("position_cmd_topic", position_cmd_topic_, std::string("/position_cmd"));
-        getParam("enable_mpc", enable_mpc, false);        
+        getParam("enable_mpc", enable_mpc, true);
+        getParam("enable_debug", enable_debug, false);
 
         poly_traj_sub_ = nh_.subscribe("/ploy_traj_cmd", 10, &TrajTracker::poly_traj_callback, this);
         heartbeat_sub_ = nh_.subscribe("/heartbeat", 10, &TrajTracker::heartbeat_callback, this);
@@ -26,11 +27,27 @@ namespace DEVPlanner
         pos_cmd_pub_ = nh_.advertise<quadrotor_msgs::PositionCommand>(position_cmd_topic_, 50);
         theta_pub_ = nh_.advertise<visualization_msgs::Marker>("theta_debug", 1);
         predict_pub_ = nh_.advertise<nav_msgs::Path>("predict_path", 1);
-        
+        debug_pub_ = nh_.advertise<traj_tracker::posCtrlDebug>("pos_ctrl_debug", 1);
+
         cmd_timer_ = nh_.createTimer(ros::Duration(0.01), &TrajTracker::cmd_callback, this);
 
         if(enable_mpc)
+        {
+            getParam("horizon", horizon, 15);
+            getParam("qVTheta", qVTheta, 0.15);
+            getParam("dTheta", dTheta, 0.25);
+            getParam("stateUpper", stateUpper, std::vector<double>{ 100,  3,  5,  100,  3,  5,  100,  3,  5,     100,   1.6,  20});
+            getParam("stateLower", stateLower, std::vector<double>{-100, -3, -5, -100, -3, -5, -100, -3, -5,   0.001,  -0.1, -20});
+            getParam("inputUpper", inputUpper, std::vector<double>{ 8,  8,  8,  15});
+            getParam("inputLower", inputLower, std::vector<double>{-8, -8, -8, -15});
+
+            mpc_solver.reset(new ft::MpcSolver(horizon, qVTheta, dTheta,
+                                                stateUpper,
+                                                stateLower,
+                                                inputUpper,
+                                                inputLower));
             timer_mpc_ = nh_.createTimer(ros::Duration(mpcT), &TrajTracker::mpc_callback, this);
+        }
 
         last_yaw_ = 0.0;
         last_yawdot_ = 0.0;
@@ -85,7 +102,7 @@ namespace DEVPlanner
         if(enable_mpc)
         {
             traj_->samplePoints(0.001);
-            mpc_solver.setTrajectory(traj_);
+            mpc_solver->setTrajectory(traj_);
         }
 
         fail_times = 0;
@@ -95,7 +112,8 @@ namespace DEVPlanner
 
     void TrajTracker::odom_callback(const nav_msgs::Odometry& odom)
     {
-        odomRead = true;
+        std::lock_guard<std::mutex> lock(mpc_mutex);
+
         global_odom = odom;
         
         odomT = (odom.header.stamp - tOdom).toSec();
@@ -117,8 +135,6 @@ namespace DEVPlanner
             stateOdom.coeffRef(7, 0) = vDrone(2);
             stateOdom.coeffRef(9, 0) = receive_traj_ ? traj_->findNearestTime(pDrone) : 0;
         }
-        
-        odomRead = false;
     }
 
     std::pair<double, double> TrajTracker::calculate_yaw(double t_cur, Eigen::Vector3d &pos, double dt)
@@ -211,15 +227,16 @@ namespace DEVPlanner
     {
         if(!receive_traj_ || !enable_mpc) return;
 
-        while (ros::ok() && odomRead);
-        
-        mpcInit = true;
-        tMpc = ros::Time::now();
-        stateL = mpc_solver.statePredict.col(0);
-        stateR = mpc_solver.statePredict.col(1);
-        // calculate stateMPC
-        stateMpc = (stateOdom - stateOdomPrevious) / odomT * (tMpc - tOdom).toSec() + stateOdom;
-        
+        {
+            std::lock_guard<std::mutex> lock(mpc_mutex);
+            
+            tMpc = ros::Time::now();
+            stateL = mpc_solver->statePredict.col(0);
+            stateR = mpc_solver->statePredict.col(1);
+            // calculate stateMPC
+            stateMpc = (stateOdom - stateOdomPrevious) / odomT * (tMpc - tOdom).toSec() + stateOdom;
+        }
+
         // update some state from last horizon
         if (fail_times > 3)
         {
@@ -228,9 +245,9 @@ namespace DEVPlanner
             stateMpc.coeffRef(8, 0) = 0;
             stateMpc.coeffRef(10, 0) = 0;
             stateMpc.coeffRef(11, 0) = 0;
-            mpc_solver.initStatus = true;
-            mpcInit = false;
-            if (mpc_solver.solveMpcQp(stateMpc, real_time))            
+            mpc_solver->initStatus = true;
+
+            if (mpc_solver->solveMpcQp(stateMpc, real_time))            
             {
                 ROS_WARN("come on! Your disturbance too fierce!");
                 publish_cmd(last_pos_, Vector3d::Zero(), Vector3d::Zero(), Vector3d::Zero(), last_yaw_, 0);
@@ -243,13 +260,13 @@ namespace DEVPlanner
         }
         else
         {
-            stateMpc.coeffRef(2, 0) = mpc_solver.statePredict.coeffRef(2, 1); // ax
-            stateMpc.coeffRef(5, 0) = mpc_solver.statePredict.coeffRef(5, 1); // ay
-            stateMpc.coeffRef(8, 0) = mpc_solver.statePredict.coeffRef(8, 1); // az
-            stateMpc.coeffRef(10, 0) = mpc_solver.statePredict.coeffRef(10, 1); // vtheta
-            stateMpc.coeffRef(11, 0) = mpc_solver.statePredict.coeffRef(11, 1); // atheta
-            mpcInit = false;
-            if (mpc_solver.solveMpcQp(stateMpc, real_time))
+            stateMpc.coeffRef(2, 0) = mpc_solver->statePredict.coeffRef(2, 1); // ax
+            stateMpc.coeffRef(5, 0) = mpc_solver->statePredict.coeffRef(5, 1); // ay
+            stateMpc.coeffRef(8, 0) = mpc_solver->statePredict.coeffRef(8, 1); // az
+            stateMpc.coeffRef(10, 0) = mpc_solver->statePredict.coeffRef(10, 1); // vtheta
+            stateMpc.coeffRef(11, 0) = mpc_solver->statePredict.coeffRef(11, 1); // atheta
+
+            if (mpc_solver->solveMpcQp(stateMpc, real_time))
             {
                 fail_times++;
             }
@@ -261,8 +278,8 @@ namespace DEVPlanner
 
         state_predict_done = true;
 
-        theta_pub_.publish(mpc_solver.displayPtr->theta_msg);
-        predict_pub_.publish(mpc_solver.displayPtr->trajPred_msg);
+        theta_pub_.publish(mpc_solver->displayPtr->theta_msg);
+        predict_pub_.publish(mpc_solver->displayPtr->trajPred_msg);
     }
 
     void TrajTracker::cmd_callback(const ros::TimerEvent &e)
@@ -294,17 +311,23 @@ namespace DEVPlanner
         double t_cur = enable_mpc ? traj_->findNearestTime(pDrone) : (time_now - start_time_).toSec();
         double eps = 0.1;
 
+        traj_tracker::posCtrlDebug debug_msg;
+
+        debug_msg.real_time = t_cur;
+        debug_msg.des_time = t_cur;
+        debug_msg.des_time_dot = 1;
+
         if ( ((enable_mpc && (traj_duration_-t_cur) > eps) || (!enable_mpc && t_cur < traj_duration_)) && t_cur >= 0.0)
         {
             if(enable_mpc)
             {
                 if(state_predict_done && !emergency_stop)
-                {
+                {      
+                    std::lock_guard<std::mutex> lock(mpc_mutex);                    
+                    
                     real_time += 0.01;
                     if(real_time >= traj_duration_)
                         real_time = traj_duration_;
-
-                    while(ros::ok() && mpcInit);
                     
                     double deltaT = (ros::Time::now() - tMpc).toSec();
                     stateCmd = stateL + (stateR-stateL)*deltaT/mpcT;
@@ -318,6 +341,10 @@ namespace DEVPlanner
                     acc(0) = stateCmd.coeffRef(2,0);
                     acc(1) = stateCmd.coeffRef(5,0);
                     acc(2) = stateCmd.coeffRef(8,0);
+
+                    debug_msg.real_time = real_time;
+                    debug_msg.des_time = stateCmd.coeffRef(9,0);
+                    debug_msg.des_time_dot = stateCmd.coeffRef(10,0);
                 }
                 else
                     return;
@@ -429,6 +456,34 @@ namespace DEVPlanner
             time_last = time_now;
 
             publish_cmd(pos, vel, acc, jer, yaw_yawdot.first, yaw_yawdot.second);
+        }
+
+        if(enable_debug)
+        {
+            debug_msg.pos[0] = pos[0];
+            debug_msg.pos[1] = pos[1];
+            debug_msg.pos[2] = pos[2];
+            debug_msg.vel[0] = vel[0];
+            debug_msg.vel[1] = vel[1];
+            debug_msg.vel[2] = vel[2];
+            debug_msg.acc[0] = acc[0];
+            debug_msg.acc[1] = acc[1];
+            debug_msg.acc[2] = acc[2];
+
+            {
+                std::lock_guard<std::mutex> lock(mpc_mutex);
+                debug_msg.des_pos[0] = pDrone[0];
+                debug_msg.des_pos[1] = pDrone[1];
+                debug_msg.des_pos[2] = pDrone[2];
+                debug_msg.des_vel[0] = vDrone[0];
+                debug_msg.des_vel[1] = vDrone[1];
+                debug_msg.des_vel[2] = vDrone[2];
+                debug_msg.des_acc[0] = aDrone[0];
+                debug_msg.des_acc[1] = aDrone[1];
+                debug_msg.des_acc[2] = aDrone[2];
+            }
+            
+            debug_pub_.publish(debug_msg);
         }
     }
 }

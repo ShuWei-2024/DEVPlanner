@@ -3,24 +3,21 @@
 #include <iostream>
 #include <ros/package.h>
 #include <ctime>
-#include <yaml-cpp/yaml.h>
 
 using namespace Eigen;
 using namespace std;
 
 namespace ft
 {
-    MpcSolver::MpcSolver()
+    MpcSolver::MpcSolver(int horizon_, double qVTheta_, double dTheta_,
+                    vector<double>& stateUpper,
+                    vector<double>& stateLower,
+                    vector<double>& inputUpper,
+                    vector<double>& inputLower)
     {
-        std::string path = ros::package::getPath("traj_tracker") + "/cfg/mpcParameters.yaml";
-        YAML::Node node = YAML::LoadFile(path);
-        horizon = node["horizon"].as<int>();
-        qVTheta = node["qVTheta"].as<double>();
-        dTheta = node["dTheta"].as<double>();
-        stateUpper = node["stateUpper"].as<vector<double>>();
-        stateLower = node["stateLower"].as<vector<double>>();
-        inputUpper = node["inputUpper"].as<vector<double>>();
-        inputLower = node["inputLower"].as<vector<double>>();
+        horizon = horizon_;
+        qVTheta = qVTheta_;
+        dTheta = dTheta_;
 
         displayPtr = new DisplayMsgs(horizon);
         

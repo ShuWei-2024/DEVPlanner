@@ -21,6 +21,7 @@ class DataCollection():
             os.mkdir(self.save_dir)
 
         self.points_list = list()
+        self.duration_list = list()
         self.callback_init()
         
         rospy.loginfo("Data Collection Node Ready!")
@@ -34,13 +35,15 @@ class DataCollection():
         if self.data_num < self.target_num:
             points = np.array([[pt.x, pt.y, pt.z] for pt in msg.traj_points], dtype=np.float32)
             self.points_list.append(points)
+            self.duration_list.append(msg.duration)
             
             if(len(self.points_list) >= self.data_num_per_file):
                 self.points_list_length = 0
                 
-                np.savez(self.save_file_path, *self.points_list, duration=np.array([msg.duration]))
+                np.savez(self.save_file_path, *self.points_list, duration=np.array([self.duration_list]))
                 
                 self.points_list.clear()
+                self.duration_list.clear()
                 self.file_num += 1
                 self.save_file_path = self.save_dir + "/trajPoints" + str(self.file_num) + ".npz"
                 self.data_num += self.data_num_per_file
@@ -53,6 +56,7 @@ class DataCollection():
         for each in data:
             if(each.startswith("arr")):
                 points_arr = data[each]
+                print(each)
                 print("shape: ", points_arr.shape)
                 print("start: ", points_arr[0, ...])
                 print("end: ", points_arr[-1, ...])

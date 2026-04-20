@@ -4,4 +4,5 @@ turn_yaw_to_center_at_end: false
 yaw_dot_max_per_sec: 3.14
 yaw_dot_dot_max_per_sec: 9.4377 # 3*PI
 position_cmd_topic: "/drone1/cmd/position"
-enable_mpc: true
+enable_mpc: false
+enable_debug: true

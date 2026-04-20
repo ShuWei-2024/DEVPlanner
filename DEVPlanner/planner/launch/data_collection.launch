@@ -15,6 +15,7 @@
 		<param name="y_length" 		type="int" 		value="40"/>
 		<param name="z_length" 		type="int" 		value="3"/>
 		<param name="map_save_path" type="str" 		value="$(arg map_directory)"/>
+		<param name="seed" 			type="int" 		value="100"/>
 
 		<!-- type == 1 -->
 		<!-- <param name="resolution" 	type="double" 	value="0.25"/> -->

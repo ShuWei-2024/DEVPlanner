@@ -13,12 +13,23 @@ find_package(catkin REQUIRED COMPONENTS
   std_msgs
   traj_utils
   roslib
+  message_generation
+)
+
+add_message_files(
+  FILES
+  posCtrlDebug.msg
+  )
+
+generate_messages(
+  DEPENDENCIES
+  std_msgs
 )
 
 catkin_package(
  INCLUDE_DIRS include
  LIBRARIES traj_tracker
- CATKIN_DEPENDS geometry_msgs quadrotor_msgs roscpp rospy std_msgs traj_utils
+ CATKIN_DEPENDS geometry_msgs quadrotor_msgs roscpp rospy std_msgs traj_utils message_runtime
 #  DEPENDS system_lib
 )
 

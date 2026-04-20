@@ -190,6 +190,9 @@ namespace DEVPlanner
 
 		double max_dist = (max_range - min_range).norm();
 
+		unsigned int seed = static_cast<unsigned int>(std::time(0));
+		std::mt19937 gen(seed);
+
 		cout << "min_range:" << min_range << " max_range:" << max_range << endl;
 		cout << "max_dist:" << max_dist << " max_dist*1/6:" << max_dist*1/6 << " max_dist*5/6:" << max_dist*5/6 << endl;
 
@@ -207,20 +210,17 @@ namespace DEVPlanner
 
 			count_pair_points++;
 
-			unsigned int seed = static_cast<unsigned int>(std::time(0));
-			std::mt19937 gen(seed);
-
 			if(!genPointPairInRange(min_range, max_range, max_dist*1/6, max_dist*5/6, gen, start, target))
 			{
 				cout << "fail to get point!!!" << endl;
 				continue;
 			}
 
+			// cout << "start:" << start.transpose() << " target:" << target.transpose() << endl;
 			if(planFromGivenPoints(start, zero, zero, target, zero))
 			{
 				traj_utils::TrajPoints traj_data;
 				fillTrajPointsMsg(traj_data);
-
 				traj_points_pub_.publish(traj_data);
 			}
 		}

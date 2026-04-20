@@ -1,6 +1,8 @@
 <launch>
     <node pkg="traj_tracker" type="traj_tracker" name="traj_tracker_node" output="screen" >
-		<rosparam file="$(find planner)/cfg/gazebo/traj_tracker_param.yaml"/>
+		<rosparam file="$(find planner)/cfg/isaac_sim/traj_tracker_param.yaml"/>
+		<rosparam file="$(find planner)/cfg/isaac_sim/mpcParameters.yaml"/>
 		<remap from="~odom" to="/mavros/local_position/odom" />
+		<remap from="~pos_ctrl_debug" to="/pos_ctrl_debug" />
 	</node>
 </launch>

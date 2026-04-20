@@ -14,10 +14,7 @@ namespace ft
         double qVTheta; //cost for v_theta : set in config/qVTheta.yaml
         double dTheta;
         double real_time = 0;
-        std::vector<double> stateUpper;
-        std::vector<double> stateLower;
-        std::vector<double> inputUpper;
-        std::vector<double> inputLower;
+
         Eigen::SparseMatrix<double> Inu;
         int numState = Model::numState; // ns
         int numInput = Model::numInput; // ni
@@ -68,7 +65,12 @@ namespace ft
         Eigen::SparseMatrix<double> statePredict;
         DisplayMsgs* displayPtr;
 
-        MpcSolver();
+        MpcSolver() = default;
+        MpcSolver(int horizon_, double qVTheta_, double dTheta_,
+                    std::vector<double>& stateUpper,
+                    std::vector<double>& stateLower,
+                    std::vector<double>& inputUpper,
+                    std::vector<double>& inputLower);
         ~MpcSolver();
         void setTrajectory(boost::shared_ptr<poly_traj::Trajectory>& traj);
         void calculateCost(double theta, int horizon_);
