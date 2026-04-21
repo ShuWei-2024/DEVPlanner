@@ -476,6 +476,11 @@ namespace mapManager{
 			}
 			this->currMapRangeMin_ = currMapRangeMin;
 			this->currMapRangeMax_ = currMapRangeMax;
+
+			// Prebuilt occupancy/inflated map changed; force a full-range ESDF refresh.
+			this->localBoundMin_ = this->mapVoxelMin_;
+			this->localBoundMax_ = this->mapVoxelMax_ - Eigen::Vector3i::Ones();
+			this->esdfNeedUpdate_ = true;
 		}
 	}
 

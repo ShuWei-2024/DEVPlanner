@@ -5,7 +5,7 @@
 	<rosparam file="$(find planner)/cfg/gazebo/fake_detector_param.yaml" />
 	<rosparam file="$(find planner)/cfg/gazebo/planner_manager.yaml" ns="/planner_manager"/>
 	<rosparam file="$(find planner)/cfg/gazebo/optimization.yaml" ns="/optimization"/>
-	<rosparam file="$(find planner)/cfg/gazebo/mapping_param.yaml" ns="/dynamic_map" />
+	<rosparam file="$(find planner)/cfg/gazebo/mapping_param.yaml" ns="/dynamic_esdf_map" />
 	<rosparam file="$(find planner)/cfg/gazebo/dynamic_detector_param.yaml" ns="/onboard_detector" />
 
 	<node pkg="planner" type="dev_planner_node" name="dev_planner_node" output="screen" />

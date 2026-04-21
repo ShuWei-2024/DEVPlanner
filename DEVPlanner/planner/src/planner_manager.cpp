@@ -12,14 +12,14 @@ namespace DEVPlanner
         {
 			// initialize fake detector
 			detector_.reset(new onboardDetector::fakeDetector (nh_));	
-			map_.reset(new mapManager::dynamicMap (nh_, false));
+			map_.reset(new mapManager::dynamicESDFMap (nh_, false));
 
 			// free map callback
 			freeMapTimer_ = nh_.createTimer(ros::Duration(0.01), &PlannerManager::freeMapCB, this);
 		}
 		else
 		{
-			this->map_.reset(new mapManager::dynamicMap (this->nh_));
+			this->map_.reset(new mapManager::dynamicESDFMap (this->nh_));
 		}
 
 		visualization_.reset(new ego_planner::PlanningVisualization(nh_));
@@ -50,6 +50,7 @@ namespace DEVPlanner
 		if(config_.planner_mode == Config::PlannerMode::MODE_DATA_COLLECTION)
 		{
 			map_client_ = nh.serviceClient<mockamap::reqMap>("reqMap");
+			map_req_timer_ = nh.createTimer(ros::Duration(0.02), &PlannerManager::reqMapCB, this);
 			data_collection_worker_ = std::thread(&PlannerManager::dataCollection, this);
 		}
 	}
@@ -117,7 +118,7 @@ namespace DEVPlanner
 			this->map_.reset();
 			ploy_traj_opt_->delete_map();
 
-			this->map_.reset(new mapManager::dynamicMap (this->nh_));
+			this->map_.reset(new mapManager::dynamicESDFMap (this->nh_));
 			ploy_traj_opt_->setEnvironment(map_);
 
 			ret = true;
@@ -130,7 +131,36 @@ namespace DEVPlanner
 
 	void PlannerManager::reqMapCB(const ros::TimerEvent&)
 	{
+		if(config_.planner_mode == Config::PlannerMode::MODE_DATA_COLLECTION)
+		{
+			if(!map_reload_pending_.load())
+				return;
+
+			int type = map_reload_type_.load();
+			bool success = reqMap(type);
+			map_reload_success_.store(success);
+			map_reload_done_.store(true);
+			map_reload_pending_.store(false);
+			return;
+		}
+
 		reqMap();
+	}
+
+	bool PlannerManager::requestMapReloadBlocking(int type)
+	{
+		map_reload_type_.store(type);
+		map_reload_success_.store(false);
+		map_reload_done_.store(false);
+		map_reload_pending_.store(true);
+
+		ros::Rate wait_rate(200);
+		while(ros::ok() && !all_thread_stop_.load() && !map_reload_done_.load())
+		{
+			wait_rate.sleep();
+		}
+
+		return map_reload_done_.load() && map_reload_success_.load();
 	}
 
 	bool PlannerManager::planFromGivenPoints(Eigen::Vector3d& startp, Eigen::Vector3d& startv,
@@ -177,7 +207,7 @@ namespace DEVPlanner
 		map_client_.waitForExistence();
 		
 		ros::Duration s_map(1);
-		while(!reqMap())
+		while(!requestMapReloadBlocking())
 		{
 			ROS_WARN("request random map failed!!!");
 			s_map.sleep();
@@ -201,7 +231,7 @@ namespace DEVPlanner
 			if(count_pair_points >= count_pair_points_per_map)
 			{
 				count_pair_points = 0;
-				while(!reqMap())
+				while(!requestMapReloadBlocking())
 				{
 					ROS_WARN("request random map failed!!!");
 					s_map.sleep();

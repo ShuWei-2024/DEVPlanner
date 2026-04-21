@@ -385,6 +385,7 @@ namespace mapManager{
 				}
 			}
 		}
+		this->esdfNeedUpdate_ = true;
 	}
 
 	inline void occMap::freeRegion(const Eigen::Vector3d& pos1, const Eigen::Vector3d& pos2){
@@ -400,17 +401,24 @@ namespace mapManager{
 				}	
 			}
 		}
+		this->esdfNeedUpdate_ = true;
 	}
 
 	inline void occMap::freeRegions(const std::vector<std::pair<Eigen::Vector3d, Eigen::Vector3d>>& freeRegions){
 		for (std::pair<Eigen::Vector3d, Eigen::Vector3d> freeRegion : freeRegions){
 			this->freeRegion(freeRegion.first, freeRegion.second);
 		}
+		if (not freeRegions.empty()){
+			this->esdfNeedUpdate_ = true;
+		}
 	}
 
 	inline void occMap::freeHistRegions(){
 		for (std::vector<std::pair<Eigen::Vector3d, Eigen::Vector3d>> freeRegions : this->histFreeRegions_){
 			this->freeRegions(freeRegions);
+		}
+		if (not this->histFreeRegions_.empty()){
+			this->esdfNeedUpdate_ = true;
 		}
 	}
 

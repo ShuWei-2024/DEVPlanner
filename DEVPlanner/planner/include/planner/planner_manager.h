@@ -2,7 +2,7 @@
 #define PLANNER_MANAGER_H
 
 #include <stdlib.h>
-#include <map_manager/dynamicMap.h>
+#include <map_manager/dynamicESDFMap.h>
 #include <onboard_detector/fakeDetector.h>
 #include <traj_utils/plan_container.hpp>
 #include <traj_utils/planning_visualization.h>
@@ -140,12 +140,13 @@ namespace DEVPlanner
         bool setLocalTrajFromOpt(const poly_traj::MinJerkOpt &opt, const bool touch_goal);
         void emergencyStop(Eigen::Vector3d stop_pos);
         bool reqMap(int type=-1);
+        bool requestMapReloadBlocking(int type=-1);
 
         inline void fillPolyTrajMsg(traj_utils::PolyTraj &poly_msg);
         inline void fillTrajPointsMsg(traj_utils::TrajPoints &traj_points_msg);
 
     private:
-        std::shared_ptr<mapManager::dynamicMap> map_;
+        std::shared_ptr<mapManager::dynamicESDFMap> map_;
 		std::shared_ptr<onboardDetector::fakeDetector> detector_;
         ego_planner::PlanningVisualization::Ptr visualization_;
         PolyTrajOptimizer::Ptr ploy_traj_opt_;
@@ -189,6 +190,10 @@ namespace DEVPlanner
 
         std::thread data_collection_worker_;
         std::atomic<bool> all_thread_stop_;
+        std::atomic<bool> map_reload_pending_{false};
+        std::atomic<bool> map_reload_done_{false};
+        std::atomic<bool> map_reload_success_{false};
+        std::atomic<int> map_reload_type_{-1};
 
         bool genPointPairInRange(const Eigen::Vector3d& min_range,
                                  const Eigen::Vector3d& max_range,

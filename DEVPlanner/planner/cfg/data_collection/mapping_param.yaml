@@ -43,7 +43,7 @@ clean_local_map: false
 local_map_size: [20, 20, 3] # meter. in x y z direction (only for visualization)
 max_height_visualization: 3 # m
 visualize_global_map: true
-verbose: false
+verbose: true
 
 prebuilt_map_directory: "No"
 # prebuilt_map_directory: "/home/cerlab/map/static_map.pcd"

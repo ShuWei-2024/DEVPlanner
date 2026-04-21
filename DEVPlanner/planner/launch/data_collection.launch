@@ -2,12 +2,13 @@
 	<rosparam file="$(find planner)/cfg/data_collection/fake_detector_param.yaml" />
 	<rosparam file="$(find planner)/cfg/data_collection/planner_manager.yaml" ns="/planner_manager"/>
 	<rosparam file="$(find planner)/cfg/data_collection/optimization.yaml" ns="/optimization"/>
-	<rosparam file="$(find planner)/cfg/data_collection/mapping_param.yaml" ns="/dynamic_map" />
+	<rosparam file="$(find planner)/cfg/data_collection/mapping_param.yaml" ns="/dynamic_esdf_map" />
 	<rosparam file="$(find planner)/cfg/data_collection/dynamic_detector_param.yaml" ns="/onboard_detector" />
 	
 	<arg name="map_directory" value="$(find planner)/map/static_map.pcd" />
+	<arg name="planner_launch_prefix" value="xterm -e gdb -ex run --args" />
 
-	<param name="/dynamic_map/prebuilt_map_directory" type="str" value="$(arg map_directory)" />
+	<param name="/dynamic_esdf_map/prebuilt_map_directory" type="str" value="$(arg map_directory)" />
 
 	<node pkg="mockamap" type="mockamap_node" name="mockamap_node" output="screen">
 		<param name="type" 			type="int" 		value="2"/>
@@ -33,7 +34,7 @@
 		<param name="obstacle_number"   type="int" 		value="100"/>
 	</node>
 
-	<node pkg="planner" type="dev_planner_node" name="dev_planner_node" output="screen" launch-prefix="xterm -e gdb -ex run --args"/>
+	<node pkg="planner" type="dev_planner_node" name="dev_planner_node" output="screen" launch-prefix="$(arg planner_launch_prefix)"/>
 
 	<node pkg="data_collection" type="data_collection.py" name="data_collection_node" output="screen">
         <rosparam file="$(find planner)/cfg/data_collection/data_collection.yaml" />
