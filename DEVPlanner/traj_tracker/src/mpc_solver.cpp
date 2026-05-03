@@ -101,9 +101,33 @@ namespace ft
 
         const int thetaIndex = numState - Model::numOrder;
 
+        inputPredict.setZero();
+        statePredict.setZero();
+
         for (int i = 0; i < horizon; ++i)
         {
-            statePredict.coeffRef(thetaIndex, i) = 0.0;
+            double theta = i * model.ts;
+            if (theta > traj_duration)
+            {
+                theta = traj_duration;
+            }
+
+            Eigen::Vector3d pos, vel;
+            traj_->getPV(theta, pos, vel);
+            Eigen::Vector3d acc = traj_->getAcc(theta);
+
+            statePredict.coeffRef(0, i) = pos(0);
+            statePredict.coeffRef(1, i) = vel(0);
+            statePredict.coeffRef(2, i) = acc(0);
+            statePredict.coeffRef(Model::numOrder, i) = pos(1);
+            statePredict.coeffRef(Model::numOrder + 1, i) = vel(1);
+            statePredict.coeffRef(Model::numOrder + 2, i) = acc(1);
+            statePredict.coeffRef(2 * Model::numOrder, i) = pos(2);
+            statePredict.coeffRef(2 * Model::numOrder + 1, i) = vel(2);
+            statePredict.coeffRef(2 * Model::numOrder + 2, i) = acc(2);
+            statePredict.coeffRef(thetaIndex, i) = theta;
+            statePredict.coeffRef(thetaIndex + 1, i) = 1.0;
+            statePredict.coeffRef(thetaIndex + 2, i) = 0.0;
         }
 
         Qk.setZero();
@@ -189,14 +213,17 @@ namespace ft
         
         for (int horizonI = 0; horizonI < horizon; ++horizonI)
         {
-            if (initStatus)
+            theta = state.coeffRef(numState - Model::numOrder, 0);
+
+            if (theta < 0.0)
             {
-                theta = model.ts * horizon;
+                theta = 0.0;
             }
-            else
+            if (theta > traj_duration)
             {
-                theta = state.coeffRef(numState - Model::numOrder, 0);
+                theta = traj_duration;
             }
+            
             calculateCost(theta, horizonI);
 
             state = model.Ad * state + model.Bd * inputPredict.col(horizonI);

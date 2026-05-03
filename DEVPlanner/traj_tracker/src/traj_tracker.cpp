@@ -102,6 +102,7 @@ namespace DEVPlanner
         if(enable_mpc)
         {
             traj_->samplePoints(0.001);
+            std::lock_guard<std::mutex> lock(mpc_mutex);
             mpc_solver->setTrajectory(traj_);
         }
 
@@ -227,15 +228,13 @@ namespace DEVPlanner
     {
         if(!receive_traj_ || !enable_mpc) return;
 
-        {
-            std::lock_guard<std::mutex> lock(mpc_mutex);
-            
-            tMpc = ros::Time::now();
-            stateL = mpc_solver->statePredict.col(0);
-            stateR = mpc_solver->statePredict.col(1);
-            // calculate stateMPC
-            stateMpc = (stateOdom - stateOdomPrevious) / odomT * (tMpc - tOdom).toSec() + stateOdom;
-        }
+        std::lock_guard<std::mutex> lock(mpc_mutex);
+        
+        tMpc = ros::Time::now();
+        stateL = mpc_solver->statePredict.col(0);
+        stateR = mpc_solver->statePredict.col(1);
+        // calculate stateMPC
+        stateMpc = (stateOdom - stateOdomPrevious) / odomT * (tMpc - tOdom).toSec() + stateOdom;
 
         // update some state from last horizon
         if (fail_times > 3)

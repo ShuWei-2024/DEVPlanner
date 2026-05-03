@@ -2,6 +2,7 @@
 #define PROJECT_OSQP_INTERFACE_H
 #include <osqp/osqp.h>
 #include <Eigen/Sparse>
+#include <vector>
 
 namespace osqp
 {
@@ -14,9 +15,12 @@ namespace osqp
         c_int exitflag = 0;
 
         // Workspace structures
-        OSQPWorkspace* work;
-        OSQPSettings* settings;
-        OSQPData* data;
+        OSQPWorkspace* work = nullptr;
+        OSQPSettings* settings = nullptr;
+        OSQPData* data = nullptr;
+        std::vector<c_float> q_buf_;
+        std::vector<c_float> l_buf_;
+        std::vector<c_float> u_buf_;
 
     public:
         OSQPInterface();
@@ -41,5 +45,3 @@ namespace osqp
 
 
 #endif
-
-
