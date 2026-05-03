@@ -73,10 +73,6 @@ namespace DEVPlanner
             return;
         }
 
-        real_time = 0;
-        state_predict_done = false;
-        receive_traj_ = false;
-
         int piece_nums = msg->duration.size();
         std::vector<double> dura(piece_nums);
         std::vector<poly_traj::CoefficientMat> cMats(piece_nums);
@@ -93,6 +89,12 @@ namespace DEVPlanner
             dura[i] = msg->duration[i];
         }
 
+        std::lock_guard<std::mutex> lock(mpc_mutex);
+
+        real_time = 0;
+        state_predict_done = false;
+        receive_traj_ = false;
+
         traj_.reset(new poly_traj::Trajectory(dura, cMats));
 
         start_time_ = msg->start_time;
@@ -102,7 +104,6 @@ namespace DEVPlanner
         if(enable_mpc)
         {
             traj_->samplePoints(0.001);
-            std::lock_guard<std::mutex> lock(mpc_mutex);
             mpc_solver->setTrajectory(traj_);
         }
 
@@ -459,28 +460,38 @@ namespace DEVPlanner
 
         if(enable_debug)
         {
-            debug_msg.pos[0] = pos[0];
-            debug_msg.pos[1] = pos[1];
-            debug_msg.pos[2] = pos[2];
-            debug_msg.vel[0] = vel[0];
-            debug_msg.vel[1] = vel[1];
-            debug_msg.vel[2] = vel[2];
-            debug_msg.acc[0] = acc[0];
-            debug_msg.acc[1] = acc[1];
-            debug_msg.acc[2] = acc[2];
-
+            Eigen::Vector3d debug_des_pos, debug_des_vel, debug_des_acc;
+            double debug_traj_time = 0.0;
             {
                 std::lock_guard<std::mutex> lock(mpc_mutex);
-                debug_msg.des_pos[0] = pDrone[0];
-                debug_msg.des_pos[1] = pDrone[1];
-                debug_msg.des_pos[2] = pDrone[2];
-                debug_msg.des_vel[0] = vDrone[0];
-                debug_msg.des_vel[1] = vDrone[1];
-                debug_msg.des_vel[2] = vDrone[2];
-                debug_msg.des_acc[0] = aDrone[0];
-                debug_msg.des_acc[1] = aDrone[1];
-                debug_msg.des_acc[2] = aDrone[2];
+                debug_traj_time = debug_msg.real_time;
+                debug_traj_time = std::min(std::max(debug_traj_time, 0.0), traj_duration_);
+                debug_des_pos = traj_->getPos(debug_traj_time);
+                debug_des_vel = traj_->getVel(debug_traj_time);
+                debug_des_acc = traj_->getAcc(debug_traj_time);
+
+                debug_msg.pos[0] = pDrone[0];
+                debug_msg.pos[1] = pDrone[1];
+                debug_msg.pos[2] = pDrone[2];
+                debug_msg.vel[0] = vDrone[0];
+                debug_msg.vel[1] = vDrone[1];
+                debug_msg.vel[2] = vDrone[2];
+                debug_msg.acc[0] = aDrone[0];
+                debug_msg.acc[1] = aDrone[1];
+                debug_msg.acc[2] = aDrone[2];
             }
+
+            debug_msg.real_time = debug_traj_time;
+
+            debug_msg.des_pos[0] = debug_des_pos[0];
+            debug_msg.des_pos[1] = debug_des_pos[1];
+            debug_msg.des_pos[2] = debug_des_pos[2];
+            debug_msg.des_vel[0] = debug_des_vel[0];
+            debug_msg.des_vel[1] = debug_des_vel[1];
+            debug_msg.des_vel[2] = debug_des_vel[2];
+            debug_msg.des_acc[0] = debug_des_acc[0];
+            debug_msg.des_acc[1] = debug_des_acc[1];
+            debug_msg.des_acc[2] = debug_des_acc[2];
             
             debug_pub_.publish(debug_msg);
         }

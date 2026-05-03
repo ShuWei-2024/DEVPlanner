@@ -5,6 +5,7 @@ set(CMAKE_CXX_FLAGS "-std=c++14 ${CMAKE_CXX_FLAGS} -O3 -Wall")
 
 find_package(catkin REQUIRED COMPONENTS
   map_manager
+  nav_msgs
   octomap_ros
   onboard_detector
   roscpp

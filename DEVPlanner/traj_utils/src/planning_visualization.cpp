@@ -10,11 +10,13 @@ PlanningVisualization::PlanningVisualization(ros::NodeHandle &nh)
 
     goal_point_pub = nh.advertise<visualization_msgs::Marker>("goal_point", 2);
     global_list_pub = nh.advertise<visualization_msgs::Marker>("global_list", 2);
-	  local_list_pub = nh.advertise<visualization_msgs::Marker>("local_list", 2);
+    local_list_pub = nh.advertise<visualization_msgs::Marker>("local_list", 2);
     init_list_pub = nh.advertise<visualization_msgs::Marker>("init_list", 2);
     optimal_list_pub = nh.advertise<visualization_msgs::Marker>("optimal_list", 2);
     failed_list_pub = nh.advertise<visualization_msgs::Marker>("failed_list", 2);
     a_star_list_pub = nh.advertise<visualization_msgs::Marker>("a_star_list", 20);
+    flight_path_pub = nh.advertise<visualization_msgs::Marker>("flight_path", 2);
+    planned_path_pub = nh.advertise<visualization_msgs::Marker>("planned_path", 2);
 
     // intermediate_pt0_pub = nh.advertise<visualization_msgs::Marker>("pt0_dur_opt", 10);
     // intermediate_grad0_pub = nh.advertise<visualization_msgs::MarkerArray>("grad0_dur_opt", 10);
@@ -183,6 +185,28 @@ void PlanningVisualization::displayLocalPathList(vector<Eigen::Vector3d> local_p
 
     Eigen::Vector4d color(1, 1, 0, 1);
     displayMarkerList(local_list_pub, local_pts, scale, color, id);
+}
+
+void PlanningVisualization::displayFlightPathList(vector<Eigen::Vector3d> flight_pts, const double scale, int id)
+{
+    if (flight_path_pub.getNumSubscribers() == 0)
+    {
+      	return;
+    }
+
+    Eigen::Vector4d color(1.0, 0.45, 0.05, 1.0);
+    displayMarkerList(flight_path_pub, flight_pts, scale, color, id, false);
+}
+
+void PlanningVisualization::displayPlannedPathList(vector<Eigen::Vector3d> planned_pts, const double scale, int id)
+{
+    if (planned_path_pub.getNumSubscribers() == 0)
+    {
+      	return;
+    }
+
+    Eigen::Vector4d color(0.1, 0.8, 1.0, 1.0);
+    displayMarkerList(planned_path_pub, planned_pts, scale, color, id, false);
 }
 
 void PlanningVisualization::displayMultiInitPathList(vector<vector<Eigen::Vector3d>> init_trajs, const double scale)

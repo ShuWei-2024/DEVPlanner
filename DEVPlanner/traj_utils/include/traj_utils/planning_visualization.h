@@ -25,6 +25,8 @@ namespace ego_planner
 		ros::Publisher optimal_list_pub;
 		ros::Publisher failed_list_pub;
 		ros::Publisher a_star_list_pub;
+		ros::Publisher flight_path_pub;
+		ros::Publisher planned_path_pub;
 		ros::Publisher guide_vector_pub;
 
 		ros::Publisher intermediate_pt0_pub;
@@ -52,6 +54,8 @@ namespace ego_planner
 		void displayGoalPoint(Eigen::Vector3d goal_point, Eigen::Vector4d color, const double scale, int id);
 		void displayGlobalPathList(vector<Eigen::Vector3d> global_pts, const double scale, int id);
 		void displayLocalPathList(vector<Eigen::Vector3d> local_pts, const double scale, int id);
+		void displayFlightPathList(vector<Eigen::Vector3d> flight_pts, const double scale, int id);
+		void displayPlannedPathList(vector<Eigen::Vector3d> planned_pts, const double scale, int id);
 		void displayInitPathList(vector<Eigen::Vector3d> init_pts, const double scale, int id);
 		void displayMultiInitPathList(vector<vector<Eigen::Vector3d>> init_trajs, const double scale);
 		void displayMultiOptimalPathList(vector<vector<Eigen::Vector3d>> optimal_trajs, const double scale);

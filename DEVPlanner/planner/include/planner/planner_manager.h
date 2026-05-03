@@ -14,6 +14,7 @@
 #include <traj_utils/Point3.h>
 #include <std_msgs/Empty.h>
 #include <std_msgs/Float64.h>
+#include <nav_msgs/Odometry.h>
 #include <random>
 #include <ctime>
 #include <thread>
@@ -144,6 +145,10 @@ namespace DEVPlanner
 
         inline void fillPolyTrajMsg(traj_utils::PolyTraj &poly_msg);
         inline void fillTrajPointsMsg(traj_utils::TrajPoints &traj_points_msg);
+        void resetFlightPath();
+        void appendFlightPathPoint();
+        void resetPlannedPath();
+        void updatePlannedPathWithLocalTraj(const poly_traj::Trajectory &traj);
 
     private:
         std::shared_ptr<mapManager::dynamicESDFMap> map_;
@@ -169,6 +174,8 @@ namespace DEVPlanner
 
         nav_msgs::Odometry odom_;
         geometry_msgs::PoseStamped goal_;
+        std::vector<Eigen::Vector3d> flight_path_;
+        std::vector<Eigen::Vector3d> planned_path_;
         Eigen::Vector3d curr_pos_;
         Eigen::Vector3d curr_vel_;
 
@@ -181,6 +188,7 @@ namespace DEVPlanner
         bool odom_received_ = false;
         bool target_received_ = false;
         bool flag_escape_emergency_ = true;
+        bool flight_path_active_ = false;
         
         double exec_time_ = 0.0;
         int continous_failures_count_ = 0;

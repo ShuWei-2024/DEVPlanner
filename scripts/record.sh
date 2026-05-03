@@ -10,5 +10,15 @@ rosbag record --tcpnodelay \
 /mavros/local_position/pose \
 /debugPx4ctrl \
 /mavros/local_position/odom \
+/pos_ctrl_debug \
+/mavros/imu/data \
 /drone1/cmd/position \
-/mavros/imu/data
+/failed_list \
+/flight_path \
+/planned_path \
+/dynamic_esdf_map/inflated_voxel_map \
+/dynamic_esdf_map/esdf \
+/onboard_detector/GT_obstacle_bbox \
+/onboard_detector/dynamic_bboxes \
+/traj_tracker_node/predict_path \
+/local_list

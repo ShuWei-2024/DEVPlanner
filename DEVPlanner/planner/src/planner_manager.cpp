@@ -370,6 +370,7 @@ namespace DEVPlanner
 				{
 					have_target_ = false;
 					target_received_ = false;
+					flight_path_active_ = false;
 
 					/* The navigation task completed */
 					changeFSMExecState(WAIT_TARGET, "FSM");
@@ -492,9 +493,16 @@ namespace DEVPlanner
 			ROS_INFO("Received goal: %f, %f, %f", msg->pose.position.x, msg->pose.position.y, 1.0);
 
 			Eigen::Vector3d end_wp(msg->pose.position.x, msg->pose.position.y, 1.0);
+			resetFlightPath();
+			resetPlannedPath();
 			if (planNextWaypoint(end_wp))
 			{
 				target_received_ = true;
+				flight_path_active_ = true;
+			}
+			else
+			{
+				flight_path_active_ = false;
 			}
 		}
 		else if(config_.planner_mode == Config::PlannerMode::MODE_TEST_PLANNER)
@@ -535,6 +543,87 @@ namespace DEVPlanner
 		{
 			odom_received_ = true;
 		}
+
+		appendFlightPathPoint();
+	}
+
+	void PlannerManager::resetFlightPath()
+	{
+		flight_path_.clear();
+		visualization_->displayFlightPathList(flight_path_, 0.12, 0);
+	}
+
+	void PlannerManager::appendFlightPathPoint()
+	{
+		if (!flight_path_active_)
+		{
+			return;
+		}
+
+		Eigen::Vector3d pos = curr_pos_;
+
+		if (!flight_path_.empty())
+		{
+			if ((pos - flight_path_.back()).squaredNorm() < 0.0025)
+			{
+				visualization_->displayFlightPathList(flight_path_, 0.12, 0);
+				return;
+			}
+		}
+
+		flight_path_.push_back(pos);
+		visualization_->displayFlightPathList(flight_path_, 0.12, 0);
+	}
+
+	void PlannerManager::resetPlannedPath()
+	{
+		planned_path_.clear();
+		visualization_->displayPlannedPathList(planned_path_, 0.12, 0);
+	}
+
+	void PlannerManager::updatePlannedPathWithLocalTraj(const poly_traj::Trajectory &traj)
+	{
+		if (traj.getPieceNum() <= 0)
+		{
+			return;
+		}
+
+		const Eigen::Vector3d start_pos = traj.getPos(0.0);
+		if (!planned_path_.empty())
+		{
+			int nearest_idx = 0;
+			double nearest_dist = (planned_path_.front() - start_pos).squaredNorm();
+			for (int i = 1; i < (int)planned_path_.size(); ++i)
+			{
+				const double dist = (planned_path_[i] - start_pos).squaredNorm();
+				if (dist < nearest_dist)
+				{
+					nearest_dist = dist;
+					nearest_idx = i;
+				}
+			}
+
+			planned_path_.erase(planned_path_.begin() + nearest_idx + 1, planned_path_.end());
+		}
+
+		const double step_size_t = 0.1;
+		const double duration = traj.getTotalDuration();
+		for (double t = 0.0; t < duration; t += step_size_t)
+		{
+			Eigen::Vector3d pt = traj.getPos(t);
+			if (planned_path_.empty() || (pt - planned_path_.back()).squaredNorm() > 1e-6)
+			{
+				planned_path_.push_back(pt);
+			}
+		}
+
+		Eigen::Vector3d end_pos = traj.getPos(duration);
+		if (planned_path_.empty() || (end_pos - planned_path_.back()).squaredNorm() > 1e-6)
+		{
+			planned_path_.push_back(end_pos);
+		}
+
+		visualization_->displayPlannedPathList(planned_path_, 0.12, 0);
 	}
 
 	void PlannerManager::printFSMExecState()
@@ -981,6 +1070,7 @@ namespace DEVPlanner
 		if (ret && pts_to_check.size() >= 1 && pts_to_check.back().size() >= 1)
 		{
 			local_planner_->setLocalTraj(traj, pts_to_check, ros::Time::now().toSec());
+			updatePlannedPathWithLocalTraj(traj);
 		}
 
 		return ret;
