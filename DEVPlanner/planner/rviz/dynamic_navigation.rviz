@@ -5,8 +5,6 @@ Panels:
     Property Tree Widget:
       Expanded:
         - /Global Options1
-        - /Occupancy Map1
-        - /ESDFMAP1
       Splitter Ratio: 0.49705880880355835
     Tree Height: 368
   - Class: rviz/Selection
@@ -126,15 +124,7 @@ Visualization Manager:
       Marker Topic: /onboard_detector/GT_obstacle_bbox
       Name: GT Obstacles
       Namespaces:
-        GT osbtacles0: true
-        GT osbtacles1: true
-        GT osbtacles2: true
-        GT osbtacles3: true
-        GT osbtacles4: true
-        GT osbtacles5: true
-        GT osbtacles6: true
-        GT osbtacles7: true
-        GT osbtacles8: true
+        {}
       Queue Size: 100
       Value: true
     - Class: rviz/MarkerArray
@@ -166,7 +156,7 @@ Visualization Manager:
       Marker Topic: /global_list
       Name: gloable_traj
       Namespaces:
-        {}
+        "": true
       Queue Size: 100
       Value: true
     - Class: rviz/Marker
@@ -182,7 +172,7 @@ Visualization Manager:
       Marker Topic: /planned_path
       Name: planned_path
       Namespaces:
-        {}
+        "": true
       Queue Size: 100
       Value: true
     - Class: rviz/Marker
@@ -190,7 +180,7 @@ Visualization Manager:
       Marker Topic: /init_list
       Name: init_list
       Namespaces:
-        {}
+        "": true
       Queue Size: 100
       Value: true
     - Class: rviz/Marker
@@ -198,7 +188,7 @@ Visualization Manager:
       Marker Topic: /optimal_list
       Name: opt_list
       Namespaces:
-        {}
+        "": true
       Queue Size: 100
       Value: true
     - Class: rviz/Marker
@@ -238,7 +228,7 @@ Visualization Manager:
       Marker Topic: /flight_path
       Name: flight_path
       Namespaces:
-        {}
+        "": true
       Queue Size: 100
       Value: true
     - Alpha: 0.5
@@ -268,6 +258,22 @@ Visualization Manager:
       Unreliable: false
       Use Fixed Frame: true
       Use rainbow: true
+      Value: true
+    - Class: rviz/Marker
+      Enabled: true
+      Marker Topic: /diffusion_history_path
+      Name: diffusion_history_path
+      Namespaces:
+        {}
+      Queue Size: 100
+      Value: true
+    - Class: rviz/Marker
+      Enabled: true
+      Marker Topic: /diffusion_local_path
+      Name: diffusion_local_path
+      Namespaces:
+        {}
+      Queue Size: 100
       Value: true
   Enabled: true
   Global Options:
@@ -333,5 +339,5 @@ Window Geometry:
   Views:
     collapsed: false
   Width: 1547
-  X: 257
-  Y: 263
+  X: 223
+  Y: 349

@@ -12,7 +12,18 @@ max_tilt_angle: 1.05
 planning_horizen: 6
 polyTraj_piece_length: 2
 emergency_thresh_time: 1
-replan_thresh: 2
+replan_thresh: 4
+# diffusion parameters
+use_diffusion_init: false
+diffusion_config_path: third_party/deploy_tensorrt/configs/trt_infer.cfg
+diffusion_point_dt: 0.1
+diffusion_init_sample_dt: 0.2
+diffusion_min_sample_dist: 0.05
+diffusion_max_turn_angle: 2.1
+diffusion_obs_clearance: 0.6
+diffusion_obs_weight: 2.0
+diffusion_goal_tolerance: 0.5
+diffusion_min_piece_num: 2
 # physicalParams
 vehicle_mass: 1
 grav_acc: 9.8

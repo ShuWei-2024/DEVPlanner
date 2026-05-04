@@ -15,10 +15,12 @@
 #include <std_msgs/Empty.h>
 #include <std_msgs/Float64.h>
 #include <nav_msgs/Odometry.h>
+#include <deploy_trt/trajectory_planner.hpp>
 #include <random>
 #include <ctime>
 #include <thread>
 #include <atomic>
+#include <memory>
 
 namespace DEVPlanner
 {
@@ -137,6 +139,11 @@ namespace DEVPlanner
                               const Eigen::Vector3d &local_target_vel, const bool flag_polyInit,
                               const bool flag_randomPolyTraj, const double &ts,
                               poly_traj::MinJerkOpt &initMJO);
+        bool computeDiffusionInitState(const Eigen::Vector3d &start_pt,
+                                       const Eigen::Vector3d &start_vel,
+                                       const Eigen::Vector3d &start_acc,
+                                       poly_traj::MinJerkOpt &initMJO,
+                                       bool &touch_goal);
         bool mondifyInCollisionFinalGoal();
         bool setLocalTrajFromOpt(const poly_traj::MinJerkOpt &opt, const bool touch_goal);
         void emergencyStop(Eigen::Vector3d stop_pos);
@@ -149,6 +156,7 @@ namespace DEVPlanner
         void appendFlightPathPoint();
         void resetPlannedPath();
         void updatePlannedPathWithLocalTraj(const poly_traj::Trajectory &traj);
+        void heartbeatWorker();
 
     private:
         std::shared_ptr<mapManager::dynamicESDFMap> map_;
@@ -157,6 +165,7 @@ namespace DEVPlanner
         PolyTrajOptimizer::Ptr ploy_traj_opt_;
         LocalPlanner::Ptr local_planner_;
         GlobalPlanner::Ptr global_planner_;
+        std::unique_ptr<devdiffusion::trt::TrajectoryPlanner> diffusion_planner_;
 
         ros::NodeHandle nh_;
         ros::Subscriber odomSub_;
@@ -192,11 +201,13 @@ namespace DEVPlanner
         
         double exec_time_ = 0.0;
         int continous_failures_count_ = 0;
+        int diffusion_history_len_ = 0;
 
         Config config_;
         TrajContainer traj_;
 
         std::thread data_collection_worker_;
+        std::thread heartbeat_worker_;
         std::atomic<bool> all_thread_stop_;
         std::atomic<bool> map_reload_pending_{false};
         std::atomic<bool> map_reload_done_{false};
@@ -211,6 +222,11 @@ namespace DEVPlanner
                                  Eigen::Vector3d& point1,
                                  Eigen::Vector3d& point2,
                                  int max_tries = 1000);
+        bool initDiffusionPlanner();
+        devdiffusion::trt::Vec3Sequence buildDiffusionHistory(const Eigen::Vector3d& start_pt) const;
+        devdiffusion::trt::Vec3Sequence computeDiffusionEsdfGradient(
+            const devdiffusion::trt::Vec3Sequence& x_t_world,
+            devdiffusion::trt::GradientSpace gradient_space) const;
     };
 
     inline void PlannerManager::fillPolyTrajMsg(traj_utils::PolyTraj &poly_msg)

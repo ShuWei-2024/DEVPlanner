@@ -39,6 +39,16 @@ namespace DEVPlanner
         double replan_thresh;
         int    planner_mode;
         double collect_points_interval;
+        bool use_diffusion_init;
+        std::string diffusion_config_path;
+        double diffusion_point_dt;
+        double diffusion_init_sample_dt;
+        double diffusion_min_sample_dist;
+        double diffusion_max_turn_angle;
+        double diffusion_obs_clearance;
+        double diffusion_obs_weight;
+        double diffusion_goal_tolerance;
+        int diffusion_min_piece_num;
         
         // optimization
         int constraint_points_perPiece;
@@ -77,6 +87,16 @@ namespace DEVPlanner
             getParam(nh, "/planner_manager/replan_thresh", replan_thresh, 1.0);
             getParam(nh, "/planner_manager/planner_mode", planner_mode, static_cast<int>(MODE_PLANNER));
             getParam(nh, "/planner_manager/collect_points_interval", collect_points_interval, 0.1);
+            getParam(nh, "/planner_manager/use_diffusion_init", use_diffusion_init, false);
+            getParam(nh, "/planner_manager/diffusion_config_path", diffusion_config_path, std::string(""));
+            getParam(nh, "/planner_manager/diffusion_point_dt", diffusion_point_dt, 0.1);
+            getParam(nh, "/planner_manager/diffusion_init_sample_dt", diffusion_init_sample_dt, 0.2);
+            getParam(nh, "/planner_manager/diffusion_min_sample_dist", diffusion_min_sample_dist, 0.05);
+            getParam(nh, "/planner_manager/diffusion_max_turn_angle", diffusion_max_turn_angle, 2.1);
+            getParam(nh, "/planner_manager/diffusion_obs_clearance", diffusion_obs_clearance, 0.4);
+            getParam(nh, "/planner_manager/diffusion_obs_weight", diffusion_obs_weight, 1.0);
+            getParam(nh, "/planner_manager/diffusion_goal_tolerance", diffusion_goal_tolerance, 0.5);
+            getParam(nh, "/planner_manager/diffusion_min_piece_num", diffusion_min_piece_num, 2);
 
             getParam(nh, "/optimization/constraint_points_perPiece", constraint_points_perPiece, 5);
             getParam(nh, "/optimization/weight_obstacle", wei_obs, 10000.0);

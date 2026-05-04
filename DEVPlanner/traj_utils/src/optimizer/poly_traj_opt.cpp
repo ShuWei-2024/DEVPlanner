@@ -687,6 +687,7 @@ namespace DEVPlanner
         #endif
         int restart_nums = 0, rebound_times = 0;
         bool flag_force_return, flag_still_unsafe, flag_success;
+        int last_result = 0;
 
         // Preparision 2: Trajectory related params
         t_now_ = ros::Time::now().toSec();
@@ -734,6 +735,7 @@ namespace DEVPlanner
                 PolyTrajOptimizer::earlyExitCallback,
                 this,
                 &lbfgs_params);
+            last_result = result;
 
             #if DEBUG_OUTPUT
                 t2 = ros::Time::now();
@@ -778,6 +780,20 @@ namespace DEVPlanner
 
         } while ((flag_still_unsafe && restart_nums < 3) ||
                 (flag_force_return && force_stop_type_ == STOP_FOR_REBOUND && rebound_times <= 20));
+
+        if (!flag_success)
+        {
+            const char* stop_type = "DONT_STOP";
+            if (force_stop_type_ == STOP_FOR_REBOUND)
+                stop_type = "STOP_FOR_REBOUND";
+            else if (force_stop_type_ == STOP_FOR_ERROR)
+                stop_type = "STOP_FOR_ERROR";
+
+            ROS_WARN("[PolyTrajOptimizer] optimize failed: lbfgs_result=%d(%s), final_cost=%.3f, "
+                     "still_unsafe=%d, force_return=%d, stop_type=%s, restart_nums=%d, rebound_times=%d",
+                     last_result, lbfgs::lbfgs_strerror(last_result), final_cost,
+                     flag_still_unsafe, flag_force_return, stop_type, restart_nums, rebound_times);
+        }
 
         return flag_success;
     }

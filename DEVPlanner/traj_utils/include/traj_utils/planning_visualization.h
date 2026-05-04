@@ -27,6 +27,8 @@ namespace ego_planner
 		ros::Publisher a_star_list_pub;
 		ros::Publisher flight_path_pub;
 		ros::Publisher planned_path_pub;
+		ros::Publisher diffusion_history_path_pub;
+		ros::Publisher diffusion_local_path_pub;
 		ros::Publisher guide_vector_pub;
 
 		ros::Publisher intermediate_pt0_pub;
@@ -56,6 +58,8 @@ namespace ego_planner
 		void displayLocalPathList(vector<Eigen::Vector3d> local_pts, const double scale, int id);
 		void displayFlightPathList(vector<Eigen::Vector3d> flight_pts, const double scale, int id);
 		void displayPlannedPathList(vector<Eigen::Vector3d> planned_pts, const double scale, int id);
+		void displayDiffusionHistoryPathList(vector<Eigen::Vector3d> history_pts, const double scale, int id);
+		void displayDiffusionLocalPathList(vector<Eigen::Vector3d> local_pts, const double scale, int id);
 		void displayInitPathList(vector<Eigen::Vector3d> init_pts, const double scale, int id);
 		void displayMultiInitPathList(vector<vector<Eigen::Vector3d>> init_trajs, const double scale);
 		void displayMultiOptimalPathList(vector<vector<Eigen::Vector3d>> optimal_trajs, const double scale);

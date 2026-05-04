@@ -1,5 +1,10 @@
 #include <planner/planner_manager.h>
 #include <mockamap/reqMap.h>
+#include <ros/package.h>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace DEVPlanner
 {
@@ -30,7 +35,14 @@ namespace DEVPlanner
 		local_planner_.reset(new HorizenSearchLocalPlanner(config_, traj_));
 		global_planner_.reset(new MinJerkGlobalPlanner(config_, traj_, local_planner_));
 
+		if (config_.use_diffusion_init && !initDiffusionPlanner())
+		{
+			ROS_ERROR("[PlannerManager] Failed to initialize diffusion planner. Fall back to original planner.");
+			config_.use_diffusion_init = false;
+		}
+
 		initPubSub();
+		heartbeat_worker_ = std::thread(&PlannerManager::heartbeatWorker, this);
 
 		exec_state_ = FSM_EXEC_STATE::INIT;
 		flag_escape_emergency_ = true;
@@ -58,6 +70,9 @@ namespace DEVPlanner
 	PlannerManager::~PlannerManager()
 	{
 		all_thread_stop_.store(true);
+
+		if(heartbeat_worker_.joinable())
+			heartbeat_worker_.join();
 		
 		if(config_.planner_mode == Config::PlannerMode::MODE_DATA_COLLECTION)
 			data_collection_worker_.join();
@@ -81,6 +96,69 @@ namespace DEVPlanner
 		poly_traj_pub_ = nh_.advertise<traj_utils::PolyTraj>(config_.poly_traj_topic, 10);
     	heartbeat_pub_ = nh_.advertise<std_msgs::Empty>("/heartbeat", 10);
 		traj_points_pub_ = nh_.advertise<traj_utils::TrajPoints>(config_.traj_points_topic, 100);
+	}
+
+	void PlannerManager::heartbeatWorker()
+	{
+		ros::Rate rate(20.0);
+		while (ros::ok() && !all_thread_stop_.load())
+		{
+			std_msgs::Empty heartbeat_msg;
+			heartbeat_pub_.publish(heartbeat_msg);
+			rate.sleep();
+		}
+	}
+
+	bool PlannerManager::initDiffusionPlanner()
+	{
+		if (config_.diffusion_config_path.empty())
+		{
+			ROS_ERROR("[PlannerManager] diffusion_config_path is empty.");
+			return false;
+		}
+
+		try
+		{
+			std::string config_path = config_.diffusion_config_path;
+			if (!config_path.empty() && config_path.front() != '/')
+			{
+				const std::string planner_pkg_path = ros::package::getPath("planner");
+				if (planner_pkg_path.empty())
+				{
+					ROS_ERROR("[PlannerManager] Failed to resolve planner package path for diffusion config.");
+					return false;
+				}
+				config_path = planner_pkg_path + "/" + config_path;
+			}
+
+			diffusion_planner_.reset(new devdiffusion::trt::TrajectoryPlanner(
+				devdiffusion::trt::TrajectoryPlanner::CreateFromConfigFile(config_path)));
+			diffusion_planner_->Initialize();
+
+			const int cond_dim = diffusion_planner_->config().model.cond_dim;
+			if (cond_dim == 3)
+			{
+				diffusion_history_len_ = 0;
+			}
+			else if (cond_dim > 0 && cond_dim % 6 == 0)
+			{
+				diffusion_history_len_ = cond_dim / 6;
+			}
+			else
+			{
+				ROS_ERROR("[PlannerManager] Unsupported diffusion cond_dim: %d", cond_dim);
+				return false;
+			}
+
+			ROS_INFO("[PlannerManager] Diffusion planner initialized. config=%s history_len=%d",
+			         config_path.c_str(), diffusion_history_len_);
+			return true;
+		}
+		catch (const std::exception& e)
+		{
+			ROS_ERROR("[PlannerManager] Diffusion planner init exception: %s", e.what());
+			return false;
+		}
 	}
 
     void PlannerManager::freeMapCB(const ros::TimerEvent&)
@@ -203,9 +281,9 @@ namespace DEVPlanner
 
 		int count_pair_points_per_map = 50;
 		int count_pair_points = 0;
-		
+
 		map_client_.waitForExistence();
-		
+
 		ros::Duration s_map(1);
 		while(!requestMapReloadBlocking())
 		{
@@ -242,7 +320,6 @@ namespace DEVPlanner
 
 			if(!genPointPairInRange(min_range, max_range, max_dist*1/6, max_dist*5/6, gen, start, target))
 			{
-				cout << "fail to get point!!!" << endl;
 				continue;
 			}
 
@@ -645,6 +722,11 @@ namespace DEVPlanner
 
 	bool PlannerManager::mondifyInCollisionFinalGoal()
 	{
+		if (config_.use_diffusion_init)
+		{
+			return false;
+		}
+
 		if (map_->isInflatedOccupied(final_goal_))
 		{
 			Eigen::Vector3d orig_goal = final_goal_;
@@ -675,6 +757,38 @@ namespace DEVPlanner
 	bool PlannerManager::planNextWaypoint(const Eigen::Vector3d next_wp)
 	{
 		bool success = false;
+
+		if (config_.use_diffusion_init)
+		{
+			if (!diffusion_planner_)
+			{
+				ROS_ERROR("[PlannerManager] Diffusion planner is not initialized.");
+				return false;
+			}
+
+			final_goal_ = next_wp;
+			have_target_ = true;
+			have_new_target_ = true;
+			success = true;
+
+			std::vector<Eigen::Vector3d> goal_path;
+			goal_path.push_back(curr_pos_);
+			goal_path.push_back(final_goal_);
+			visualization_->displayGlobalPathList(goal_path, 0.1, 0);
+
+			if (exec_state_ != WAIT_TARGET)
+			{
+				while (exec_state_ != EXEC_TRAJ)
+				{
+					ros::spinOnce();
+					ros::Duration(0.001).sleep();
+				}
+
+				changeFSMExecState(REPLAN_TRAJ, "TRIG");
+			}
+
+			return success;
+		}
 
 		std::vector<Eigen::Vector3d> one_pt_wps;
 		one_pt_wps.push_back(next_wp);
@@ -777,8 +891,17 @@ namespace DEVPlanner
 
 	bool PlannerManager::callReboundReplan(bool flag_use_poly_init, bool flag_randomPolyTraj)
 	{
-		local_planner_->getNextLocalTarget(config_.planning_horizen, start_pt_, final_goal_,
-										   local_target_pt_, local_target_vel_, touch_goal_);
+		if (config_.use_diffusion_init)
+		{
+			local_target_pt_ = final_goal_;
+			local_target_vel_.setZero();
+			touch_goal_ = false;
+		}
+		else
+		{
+			local_planner_->getNextLocalTarget(config_.planning_horizen, start_pt_, final_goal_,
+											   local_target_pt_, local_target_vel_, touch_goal_);
+		}
 		
 		#if 0
 			int conut = 1;
@@ -837,15 +960,27 @@ namespace DEVPlanner
 		
 		cout << "\033[47;30m\n[" << t_start << "] Drone Replan " << count++ << "\033[0m" << endl;
 
-		ploy_traj_opt_->setIfTouchGoal(touch_goal);
 		double ts = config_.polyTraj_piece_length / config_.max_vel * 2;
 
 		poly_traj::MinJerkOpt initMJO;
-		if (!computeInitState(start_pt, start_vel, start_acc, local_target_pt, local_target_vel,
-							flag_polyInit, flag_randomPolyTraj, ts, initMJO))
+		bool effective_touch_goal = touch_goal;
+		bool init_success = false;
+		if (config_.use_diffusion_init)
+		{
+			init_success = computeDiffusionInitState(start_pt, start_vel, start_acc, initMJO, effective_touch_goal);
+		}
+		else
+		{
+			init_success = computeInitState(start_pt, start_vel, start_acc, local_target_pt, local_target_vel,
+											flag_polyInit, flag_randomPolyTraj, ts, initMJO);
+		}
+
+		if (!init_success)
 		{
 			return false;
 		}
+
+		ploy_traj_opt_->setIfTouchGoal(effective_touch_goal);
 
 		Eigen::MatrixXd cstr_pts = initMJO.getInitConstraintPoints(config_.constraint_points_perPiece);
 		vector<std::pair<int, int>> segments;
@@ -899,7 +1034,7 @@ namespace DEVPlanner
 			printf("Time:\033[42m%.3fms,\033[0m init:%.3fms, optimize:%ldms, avg=%.3fms\n",
 					(t_init + t_opt).toSec() * 1000, t_init.toSec() * 1000, t_opt.toNSec(), sum_time / count_success * 1000);
 
-			setLocalTrajFromOpt(best_MJO, touch_goal);
+			setLocalTrajFromOpt(best_MJO, effective_touch_goal);
 			
 			cstr_pts = best_MJO.getInitConstraintPoints(config_.constraint_points_perPiece);
 			visualization_->displayOptimalList(cstr_pts, 0);
@@ -916,6 +1051,271 @@ namespace DEVPlanner
 		}
 
 		return flag_success;
+	}
+
+	devdiffusion::trt::Vec3Sequence PlannerManager::buildDiffusionHistory(const Eigen::Vector3d& start_pt) const
+	{
+		devdiffusion::trt::Vec3Sequence history;
+		if (diffusion_history_len_ <= 0)
+		{
+			return history;
+		}
+
+		history.reserve(diffusion_history_len_);
+		auto toVec3 = [](const Eigen::Vector3d& p) {
+			return devdiffusion::trt::Vec3{
+				static_cast<float>(p(0)),
+				static_cast<float>(p(1)),
+				static_cast<float>(p(2))};
+		};
+
+		if (traj_.local_traj.traj_id <= 0 || traj_.local_traj.duration <= 1e-5 || exec_time_ <= 1e-5)
+		{
+			history.assign(diffusion_history_len_, toVec3(start_pt));
+			return history;
+		}
+
+		const double dt = std::max(config_.diffusion_point_dt, 1e-3);
+		const double end_t = std::min(std::max(exec_time_, 0.0), traj_.local_traj.duration);
+		const double first_t = std::max(0.0, end_t - (diffusion_history_len_ - 1) * dt);
+		const Eigen::Vector3d pad_pt = traj_.local_traj.traj.getPos(first_t);
+
+		for (int i = 0; i < diffusion_history_len_; ++i)
+		{
+			const double raw_t = end_t - (diffusion_history_len_ - 1 - i) * dt;
+			const double t = std::max(raw_t, first_t);
+			const Eigen::Vector3d p = (raw_t < first_t) ? pad_pt : traj_.local_traj.traj.getPos(t);
+			history.push_back(toVec3(p));
+		}
+
+		return history;
+	}
+
+	devdiffusion::trt::Vec3Sequence PlannerManager::computeDiffusionEsdfGradient(
+		const devdiffusion::trt::Vec3Sequence& x_t_world,
+		devdiffusion::trt::GradientSpace gradient_space) const
+	{
+		devdiffusion::trt::Vec3Sequence gradients;
+		gradients.reserve(x_t_world.size());
+
+		const auto& stats = diffusion_planner_->config().stats;
+		for (const auto& p : x_t_world)
+		{
+			Eigen::Vector3d pos(p[0], p[1], p[2]);
+			Eigen::Vector3d esdf_grad = Eigen::Vector3d::Zero();
+			double dist = 0.0;
+			if (map_)
+			{
+				dist = map_->getDistanceWithGradTrilinear(pos, esdf_grad);
+			}
+
+			Eigen::Vector3d cost_grad = Eigen::Vector3d::Zero();
+			if (std::isfinite(dist) && dist < config_.diffusion_obs_clearance && esdf_grad.allFinite())
+			{
+				const double err = config_.diffusion_obs_clearance - dist;
+				cost_grad = -config_.diffusion_obs_weight * 3.0 * err * err * esdf_grad;
+			}
+
+			if (gradient_space == devdiffusion::trt::GradientSpace::kNormalized)
+			{
+				cost_grad(0) *= stats.pos_std[0];
+				cost_grad(1) *= stats.pos_std[1];
+				cost_grad(2) *= stats.pos_std[2];
+			}
+
+			gradients.push_back(devdiffusion::trt::Vec3{
+				static_cast<float>(cost_grad(0)),
+				static_cast<float>(cost_grad(1)),
+				static_cast<float>(cost_grad(2))});
+		}
+
+		return gradients;
+	}
+
+	bool PlannerManager::computeDiffusionInitState(const Eigen::Vector3d &start_pt,
+												   const Eigen::Vector3d &start_vel,
+												   const Eigen::Vector3d &start_acc,
+												   poly_traj::MinJerkOpt &initMJO,
+												   bool &touch_goal)
+	{
+		if (!diffusion_planner_ || !diffusion_planner_->IsInitialized())
+		{
+			ROS_ERROR("[PlannerManager] Diffusion planner is not initialized.");
+			return false;
+		}
+
+		auto toVec3 = [](const Eigen::Vector3d& p) {
+			return devdiffusion::trt::Vec3{
+				static_cast<float>(p(0)),
+				static_cast<float>(p(1)),
+				static_cast<float>(p(2))};
+		};
+		auto toEigen = [](const devdiffusion::trt::Vec3& p) {
+			return Eigen::Vector3d(p[0], p[1], p[2]);
+		};
+
+		const devdiffusion::trt::Vec3Sequence history_world = buildDiffusionHistory(start_pt);
+		std::vector<Eigen::Vector3d> history_pts;
+		history_pts.reserve(history_world.size());
+		for (const auto& p : history_world)
+		{
+			history_pts.push_back(toEigen(p));
+		}
+		visualization_->displayDiffusionHistoryPathList(history_pts, 0.16, 0);
+
+		devdiffusion::trt::PlannerResult result;
+		try
+		{
+			result = diffusion_planner_->Infer(
+				toVec3(start_pt),
+				toVec3(final_goal_),
+				history_world,
+				[this](const devdiffusion::trt::PlannerRequest&,
+					   int,
+					   int,
+					   const devdiffusion::trt::Vec3Sequence& x_t_world,
+					   devdiffusion::trt::GradientSpace gradient_space) {
+					return computeDiffusionEsdfGradient(x_t_world, gradient_space);
+				});
+		}
+		catch (const std::exception& e)
+		{
+			ROS_ERROR("[PlannerManager] Diffusion inference exception: %s", e.what());
+			return false;
+		}
+
+		std::vector<Eigen::Vector3d> diffusion_local_pts;
+		diffusion_local_pts.reserve(result.trajectory_world.size() + 1);
+		diffusion_local_pts.push_back(start_pt);
+		for (const auto& p : result.trajectory_world)
+		{
+			diffusion_local_pts.push_back(toEigen(p));
+		}
+		visualization_->displayDiffusionLocalPathList(diffusion_local_pts, 0.14, 0);
+
+		std::vector<Eigen::Vector3d> pts;
+		std::vector<double> times;
+		pts.push_back(start_pt);
+		times.push_back(0.0);
+
+		const double dt = std::max(config_.diffusion_point_dt, 1e-3);
+		const double sample_dt = std::max(config_.diffusion_init_sample_dt, dt);
+		const int sample_stride = std::max(1, (int)std::round(sample_dt / dt));
+		const double min_sample_dist = std::max(config_.diffusion_min_sample_dist, 1e-3);
+		const double max_turn_angle = std::max(config_.diffusion_max_turn_angle, 1e-3);
+		for (int i = 0; i < (int)result.trajectory_world.size(); ++i)
+		{
+			const auto& p = result.trajectory_world[i];
+			Eigen::Vector3d pt(p[0], p[1], p[2]);
+			if (!pt.allFinite())
+			{
+				continue;
+			}
+
+			const double t = (i + 1) * dt;
+			const bool is_last = (i == (int)result.trajectory_world.size() - 1);
+			if (!is_last && ((i + 1) % sample_stride != 0))
+			{
+				continue;
+			}
+
+			if ((pt - pts.back()).norm() < min_sample_dist)
+			{
+				continue;
+			}
+
+			if (pts.size() >= 2)
+			{
+				const Eigen::Vector3d prev_dir = pts.back() - pts[pts.size() - 2];
+				const Eigen::Vector3d next_dir = pt - pts.back();
+				if (prev_dir.norm() > 1e-3 && next_dir.norm() > 1e-3)
+				{
+					const double cos_angle = std::max(-1.0, std::min(1.0, prev_dir.normalized().dot(next_dir.normalized())));
+					if (!is_last && std::acos(cos_angle) > max_turn_angle)
+					{
+						continue;
+					}
+				}
+			}
+
+			pts.push_back(pt);
+			times.push_back(t);
+		}
+
+		if (pts.size() < 2)
+		{
+			pts.push_back(final_goal_);
+			times.push_back(dt);
+		}
+
+		while ((int)pts.size() < std::max(config_.diffusion_min_piece_num + 1, 2))
+		{
+			const int last = (int)pts.size() - 1;
+			const Eigen::Vector3d mid = 0.5 * (pts[last - 1] + pts[last]);
+			const double mid_t = 0.5 * (times[last - 1] + times[last]);
+			pts.insert(pts.begin() + last, mid);
+			times.insert(times.begin() + last, mid_t);
+		}
+
+		const Eigen::Vector3d tail_pos = pts.back();
+		Eigen::Vector3d tail_vel = Eigen::Vector3d::Zero();
+		touch_goal = (tail_pos - final_goal_).norm() < config_.diffusion_goal_tolerance;
+		if (!touch_goal && pts.size() >= 2)
+		{
+			const double last_dt = std::max(times.back() - times[times.size() - 2], 1e-3);
+			tail_vel = (pts.back() - pts[pts.size() - 2]) / last_dt;
+			const double max_tail_vel = std::max(config_.max_vel, 1e-3);
+			if (tail_vel.norm() > max_tail_vel)
+			{
+				tail_vel = tail_vel.normalized() * max_tail_vel;
+			}
+		}
+		local_target_pt_ = tail_pos;
+		local_target_vel_ = tail_vel;
+		touch_goal_ = touch_goal;
+
+		Eigen::Matrix3d headState, tailState;
+		headState << start_pt, start_vel, start_acc;
+		tailState << tail_pos, tail_vel, Eigen::Vector3d::Zero();
+
+		const int init_piece_nums = (int)pts.size() - 1;
+		Eigen::MatrixXd init_innerPs(3, init_piece_nums - 1);
+		Eigen::VectorXd init_piece_dur_vec(init_piece_nums);
+		const double des_vel = std::max(config_.max_vel / 1.5, 1e-3);
+		for (int i = 0; i < init_piece_nums - 1; ++i)
+		{
+			init_innerPs.col(i) = pts[i + 1];
+		}
+		for (int i = 0; i < init_piece_nums; ++i)
+		{
+			const double time_dt = std::max(times[i + 1] - times[i], 1e-3);
+			const double vel_dt = (pts[i + 1] - pts[i]).norm() / des_vel;
+			init_piece_dur_vec(i) = std::max(time_dt, vel_dt);
+		}
+
+		initMJO.reset(headState, tailState, init_piece_nums);
+		initMJO.generate(init_innerPs, init_piece_dur_vec);
+		poly_traj::Trajectory initTraj = initMJO.getTraj();
+
+		int piece_nums = round((headState.col(0) - tailState.col(0)).norm() / config_.polyTraj_piece_length);
+		piece_nums = std::max(piece_nums, std::max(config_.diffusion_min_piece_num, 2));
+
+		Eigen::MatrixXd innerPs(3, piece_nums - 1);
+		Eigen::VectorXd piece_dur_vec = Eigen::VectorXd::Constant(
+			piece_nums, config_.polyTraj_piece_length / std::max(config_.max_vel, 1e-3) * 2.0);
+
+		const double init_total_dur = std::max(initTraj.getTotalDuration(), 1e-3);
+		for (int i = 0; i < piece_nums - 1; ++i)
+		{
+			const double t = init_total_dur * (i + 1) / piece_nums;
+			innerPs.col(i) = initTraj.getPos(t);
+		}
+
+		initMJO.reset(headState, tailState, piece_nums);
+		initMJO.generate(innerPs, piece_dur_vec);
+		ROS_INFO("[PlannerManager] Diffusion init generated %d raw points, selected %d points, final pieces=%d in %.2f ms, touch_goal=%d",
+				 (int)result.trajectory_world.size(), (int)pts.size(), piece_nums, result.infer_ms, touch_goal);
+		return true;
 	}
 
 	bool PlannerManager::computeInitState(const Eigen::Vector3d &start_pt, const Eigen::Vector3d &start_vel, 

@@ -17,6 +17,8 @@ PlanningVisualization::PlanningVisualization(ros::NodeHandle &nh)
     a_star_list_pub = nh.advertise<visualization_msgs::Marker>("a_star_list", 20);
     flight_path_pub = nh.advertise<visualization_msgs::Marker>("flight_path", 2);
     planned_path_pub = nh.advertise<visualization_msgs::Marker>("planned_path", 2);
+    diffusion_history_path_pub = nh.advertise<visualization_msgs::Marker>("diffusion_history_path", 2);
+    diffusion_local_path_pub = nh.advertise<visualization_msgs::Marker>("diffusion_local_path", 2);
 
     // intermediate_pt0_pub = nh.advertise<visualization_msgs::Marker>("pt0_dur_opt", 10);
     // intermediate_grad0_pub = nh.advertise<visualization_msgs::MarkerArray>("grad0_dur_opt", 10);
@@ -207,6 +209,28 @@ void PlanningVisualization::displayPlannedPathList(vector<Eigen::Vector3d> plann
 
     Eigen::Vector4d color(0.1, 0.8, 1.0, 1.0);
     displayMarkerList(planned_path_pub, planned_pts, scale, color, id, false);
+}
+
+void PlanningVisualization::displayDiffusionHistoryPathList(vector<Eigen::Vector3d> history_pts, const double scale, int id)
+{
+    if (diffusion_history_path_pub.getNumSubscribers() == 0)
+    {
+		return;
+    }
+
+    Eigen::Vector4d color(0.2, 1.0, 0.25, 1.0);
+    displayMarkerList(diffusion_history_path_pub, history_pts, scale, color, id, true);
+}
+
+void PlanningVisualization::displayDiffusionLocalPathList(vector<Eigen::Vector3d> local_pts, const double scale, int id)
+{
+    if (diffusion_local_path_pub.getNumSubscribers() == 0)
+    {
+		return;
+    }
+
+    Eigen::Vector4d color(1.0, 0.15, 0.85, 1.0);
+    displayMarkerList(diffusion_local_path_pub, local_pts, scale, color, id, true);
 }
 
 void PlanningVisualization::displayMultiInitPathList(vector<vector<Eigen::Vector3d>> init_trajs, const double scale)

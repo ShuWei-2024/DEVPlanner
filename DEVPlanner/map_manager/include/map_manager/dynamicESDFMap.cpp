@@ -228,7 +228,7 @@ namespace mapManager{
 		return this->esdfDistance_[address];
 	}
 
-	inline double dynamicESDFMap::getDistanceTrilinear(const Eigen::Vector3d& pos){
+	double dynamicESDFMap::getDistanceTrilinear(const Eigen::Vector3d& pos){
 		if (not this->isInMap(pos)){
 			return 0;
 		}
@@ -261,7 +261,7 @@ namespace mapManager{
 		return dist;
 	}
 
-	inline double dynamicESDFMap::getDistanceWithGradTrilinear(const Eigen::Vector3d& pos, Eigen::Vector3d& grad){
+	double dynamicESDFMap::getDistanceWithGradTrilinear(const Eigen::Vector3d& pos, Eigen::Vector3d& grad){
 		if (not this->isInMap(pos)){
 			return 0;
 		}
