@@ -21,4 +21,6 @@ rosbag record --tcpnodelay \
 /onboard_detector/GT_obstacle_bbox \
 /onboard_detector/dynamic_bboxes \
 /traj_tracker_node/predict_path \
-/local_list
+/local_list \
+/diffusion_history_path \
+/diffusion_local_path

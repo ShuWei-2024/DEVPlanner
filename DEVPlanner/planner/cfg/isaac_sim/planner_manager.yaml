@@ -9,10 +9,10 @@ max_vel: 4
 max_acc: 2
 max_omg: 3
 max_tilt_angle: 0.785
-planning_horizen: 6
-polyTraj_piece_length: 2
+planning_horizen: 100
+polyTraj_piece_length: 5
 emergency_thresh_time: 1
-replan_thresh: 1.0
+replan_thresh: 100
 # physicalParams
 vehicle_mass: 1.5
 grav_acc: 9.8
